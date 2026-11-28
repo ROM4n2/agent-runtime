@@ -42,5 +42,4 @@ credentials.json
 .codebuddy/
 
 # Git worktrees (transient agent/subagent checkouts)
-.worktrees/
 
