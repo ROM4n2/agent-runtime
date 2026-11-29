@@ -1,0 +1,46 @@
+# eval/tasks — Agent 轨迹评测任务集 v1（草案）
+
+本文件是 ADR-0022 的 Agent 轨迹任务集。与 `retrieval_v1.json` 的分工：
+
+| 任务集 | 回答的问题 | 判定口径 |
+| --- | --- | --- |
+| `retrieval_v1.json` | 检索有没有帮助、引用是否命中 | 引用 doc_id + span 覆盖率（ADR-0018） |
+| `agent_v1.json` | Agent 是否选对工具、走对轨迹、答对内容 | 工具有序子序列 + 答案片段 + 禁止项（ADR-0022） |
+
+## 当前状态：草案（draft）
+
+- 5 条任务，覆盖：单工具、无工具、禁止工具、多工具顺序。
+- **尚未**做真实模型校准：每条 `expect_answer` 只写确定性片段（数字/单位），
+  不写模型措辞；`a002` 只断言工具调用，不断言回答文本。
+- CI 用脚本化假 LLM（`eval/agent_eval_test.go`）验证 harness 自身；
+  真实模型跑法见下方命令，结果需人工核对后再把状态改为「已核定」。
+
+## 纪律
+
+- 任务集先于运行入仓；禁止跑完挑题或按结果改断言（ADR-0018 防共谋纪律同款）。
+- `expect_tools` 是**有序子序列**：允许中间夹杂其它工具，不允许顺序颠倒或缺失。
+- `expect_answer` 是**全部子串命中**；宁可少写断言，也不要把模型措辞写死。
+- 组固定为 `agent`：不注册 `search_docs`，检索质量由 baseline/lexical/hybrid 组单独回答。
+- 每条任务必须至少有一条断言（schema 强制），无断言任务 = 恒成功噪声。
+
+## 跑法
+
+```bash
+# 真实模型（需要 DEEPSEEK_API_KEY；repeat=3 才有 pass^k 意义）
+GOWORK=off go run . -eval -group agent -set eval/tasks/agent_v1.json -repeat 3 \
+  -out docs/eval -eval-min-pass 0.6
+
+# 只验证 harness（零凭证，CI 同款）
+GOWORK=off go test ./eval/ -run 'TestRun_AgentGroupEndToEnd|TestGradeAgent' -count=1
+```
+
+退出码：0 = 跑完（默认）；1 = harness 故障；3 = 显式门禁未达标。
+
+## 已知局限
+
+- 5 条任务规模只够冒烟，不足以支撑「模型好坏」结论；扩到 20+ 条并做人工核定后
+  才可用于对外引用。
+- 真实模型的工具选择受 system prompt 与模型版本影响；跨模型比较必须锁定
+  `TemplateVersion` 与 `Model`（报表「环境」节已记录）。
+- 答案片段匹配区分大小写与空白；模型措辞变化可能造成 false negative，
+  需在报表「首错 Top3」里观察 `wrong-answer` 比例后调整断言。

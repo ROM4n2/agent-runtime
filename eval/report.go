@@ -108,7 +108,7 @@ func (r Report) renderMarkdown() string {
 	m := r.metrics()
 	var b strings.Builder
 
-	b.WriteString("# 检索能力评测报表\n\n")
+	b.WriteString("# " + r.title() + "\n\n")
 	fmt.Fprintf(&b, "- 组：%s\n- 每任务重复：%d\n", r.Group, r.Repeat)
 	b.WriteString("\n> ADR-0018 决策 4 固定节。明细表是审计与复跑的锚，禁止只留汇总数字；\n")
 	b.WriteString("> 结论段由人工按反向判据填写，harness 不代劳。\n")
@@ -146,14 +146,17 @@ func (r Report) renderMarkdown() string {
 	fmt.Fprintf(&b, "| 延迟 P50 / P95（ms） | %s / %s |\n",
 		f1(aggFloatOr(m, keyLatencyP50)), f1(aggFloatOr(m, keyLatencyP95)))
 	fmt.Fprintf(&b, "| 平均步数 | %s |\n", f2(aggFloatOr(m, keyStepsMean)))
+	fmt.Fprintf(&b, "| pass@1 / pass^k | %s / %s |\n",
+		f2(aggFloatOr(m, keyPassAt1)), f2(aggFloatOr(m, keyPassPowK)))
+	fmt.Fprintf(&b, "| 平均工具调用 | %s |\n", f2(aggFloatOr(m, keyToolCallsMean)))
 	promptTokens, completionTokens := r.tokenTotals()
 	fmt.Fprintf(&b, "| token 成本（prompt + completion） | %d + %d（%s） |\n",
 		promptTokens, completionTokens, r.Env.TokenCounting)
 
 	// ④ 逐任务明细
 	b.WriteString("\n## 逐任务明细\n\n")
-	b.WriteString("| 任务 | scope | 组 | 成败 | 成功率 | 首错 | SpanRecall 中位 | 命中 span | 步数中位 | 延迟中位(ms) | token(p+c) |\n")
-	b.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	b.WriteString("| 任务 | scope | 组 | 成败 | 成功率 | pass^k | 首错 | SpanRecall 中位 | 命中 span | 步数中位 | 工具调用中位 | 延迟中位(ms) | token(p+c) |\n")
+	b.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	tokens := r.tokenByTask()
 	cited := r.citedByTask()
 	for _, ta := range r.taskAggs() {
@@ -163,9 +166,9 @@ func (r Report) renderMarkdown() string {
 		if hitCell == "" {
 			hitCell = "（无）"
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %d+%d |\n",
-			ta.ID, ta.Scope, r.Group, passFail(ta.Success), f2(ta.SuccessRate), ta.FirstError,
-			f2(ta.SpanRecallMed), hitCell, f0(ta.StepsMed), f1(ta.LatencyMSMed),
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %d+%d |\n",
+			ta.ID, ta.Scope, r.Group, passFail(ta.Success), f2(ta.SuccessRate), passFail(ta.PassPowK), ta.FirstError,
+			f2(ta.SpanRecallMed), hitCell, f0(ta.StepsMed), f1(ta.ToolCallsMed), f1(ta.LatencyMSMed),
 			tk.prompt, tk.completion)
 	}
 
@@ -185,6 +188,15 @@ func (r Report) renderMarkdown() string {
 	fmt.Fprintf(&b, "N=%d 次重复下 lexical 组任务成功率中位数相对 baseline 差值 ≤ ±2/%d 即判「无提升」，不合入。）\n",
 		r.Repeat, len(r.taskAggs()))
 	return b.String()
+}
+
+// title 按组切换报表标题：检索与 Agent 轨迹是两套判定口径，标题必须自解释，
+// 防止把 Agent 报表误读成检索质量报表。
+func (r Report) title() string {
+	if r.Group == GroupAgent {
+		return "Agent 能力评测报表"
+	}
+	return "检索能力评测报表"
 }
 
 // tokenCountingNote 把口径标注翻成人类可读说明。not-wired 必须显式说出

@@ -4,12 +4,11 @@ import (
 	"agent-runtime/agent"
 	"agent-runtime/agent/tool"
 	"agent-runtime/metrics"
+	"agent-runtime/obs"
 	"agent-runtime/store"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -58,10 +57,25 @@ type Pool struct {
 	// 这是「模型窗口」参数而非代码常量：128k 窗口配 100 条是浪费，
 	// 16k 窗口配 100 条则会被 CompactMessages 反复折叠、白跑压缩。
 	sessionHistoryLimit int
+	// limits 是单任务运行时治理参数（ADR-0022）：token/工具调用预算与工具白名单。
+	// 与 SetSessionHistoryLimit 同一纪律，必须在 Start 之前注入。
+	limits agent.Limits
+	// model 仅用于观测属性（gen_ai.request.model），不参与调度决策。
+	model string
 }
 
 // SetMaxQueueSize 设置最大允许排队积压的任务数，供测试和自定义配置使用。
 func (p *Pool) SetMaxQueueSize(n int) { p.maxQueueSize = n }
+
+// SetLimits 注入单任务治理参数（ADR-0022）。Start 后注入只影响后续任务，
+// 装配约定与 RegisterTool 一致：Start 之前完成。
+func (p *Pool) SetLimits(l agent.Limits) { p.limits = l }
+
+// SetModel 记录模型名供 trace 属性使用（ADR-0023）。
+func (p *Pool) SetModel(model string) { p.model = model }
+
+// WrapTools 用装饰器包装已注册工具（ADR-0023 的 span 注入点）。
+func (p *Pool) WrapTools(fn func(tool.Tool) tool.Tool) { p.tools.Wrap(fn) }
 
 func NewPool(size int, taskTimeout time.Duration, s store.TaskStore, client agent.Chatter) *Pool {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -220,6 +234,11 @@ func (p *Pool) process(id string) {
 	}
 
 	tb := agent.NewTraceBuffer(agent.MaxTraceSteps)
+	// 任务根 span：chat/execute_tool 子 span 通过 ctx 自动挂到它下面。
+	// defer 放在创建后立即登记：任何 return 路径都必须结束 span，否则
+	// BatchSpanProcessor 会一直等不到 End 而丢样本。
+	taskCtx, taskSpan := obs.StartTask(taskCtx, id, task.SessionID, p.model)
+	defer taskSpan.End()
 	p.tracesMu.Lock()
 	if p.maxTraces > 0 && len(p.traces) >= p.maxTraces && len(p.traceOrder) > 0 {
 		oldest := p.traceOrder[0]
@@ -236,7 +255,7 @@ func (p *Pool) process(id string) {
 	}
 	var usage usageAccumulator
 	res, err := agent.RunWithOptions(taskCtx, p.llm, task.Prompt, p.tools, tb.Append, agent.RunOptions{
-		HistoryMessages: history, OnDelta: tb.AppendDelta, OnUsage: usage.add,
+		HistoryMessages: history, OnDelta: tb.AppendDelta, OnUsage: usage.add, Limits: p.limits,
 	})
 	// 用量无论成败都要落：失败的步进同样计费（ADR-0021）。
 	p.recordUsage(id, &usage)
@@ -246,29 +265,11 @@ func (p *Pool) process(id string) {
 		slog.Error("worker: task failed", "task_id", id, "error", err)
 
 		metrics.IncFailed() // 终态：在飞数 -1，失败数 +1
-		cause := context.Cause(taskCtx)
-		var userCancel *userCancelCause
-		var tc tool.TerminalClassifier
-		var termErr error
-		switch {
-		case errors.As(cause, &userCancel):
-			// 主动抢占：保留用户给的 reason，但由服务端统一前缀，
-			// 不让调用方伪造任意错误文案。
-			termErr = fmt.Errorf("canceled: %s", userCancel.reason)
-		case errors.Is(taskCtx.Err(), context.DeadlineExceeded):
-			termErr = errors.New("task timeout")
-		case errors.Is(taskCtx.Err(), context.Canceled):
-			termErr = errors.New("server shutdown")
-		case strings.Contains(err.Error(), "max steps"):
-			termErr = errors.New("max steps exceeded")
-		case errors.As(err, &tc) && tc.TerminalStatus() != "":
-			// 工具错误通过 TerminalClassifier 暴露脱敏终态文案（如 "index missing"），
-			// 避免 worker 反向依赖具体工具包（ADR-0013 / ADR-0017），同时确保非空才覆盖。
-			termErr = errors.New(tc.TerminalStatus())
-		default:
-			termErr = errors.New("upstream error")
+		dec := classifyTerminal(taskCtx, err)
+		if dec.Governance != "" {
+			recordGovernance(id, dec.Governance, err)
 		}
-		if err := p.tasks.Complete(id, "", termErr); err != nil {
+		if err := p.tasks.Complete(id, "", dec.Err); err != nil {
 			slog.Error("worker: task complete failed", "task_id", id, "error", err)
 		}
 		return

@@ -20,6 +20,9 @@ const (
 	GroupBaseline = "baseline" // registry 只有 calculate/current_time，无 search_docs
 	GroupLexical  = "lexical"  // DefaultRegistry + SearchTool（Options{} 纯词法）
 	GroupHybrid   = "hybrid"   // 带 Embedder 的 Options；无凭证显式失败，不静默降级
+	// GroupAgent 是 Agent 轨迹评测（ADR-0022）：工具面只有内置工具，不建检索索引。
+	// 检索质量由 baseline/lexical/hybrid 三组单独回答，混在一起会污染归因。
+	GroupAgent = "agent"
 )
 
 // RunConfig 是一次评测运行的全部输入。环境四元组
@@ -64,6 +67,8 @@ type TaskResult struct {
 	SpanRecall       float64
 	FirstError       string
 	Steps            int
+	ToolCalls        int
+	Tags             []string
 	LatencyMS        int64
 	PromptTokens     int
 	CompletionTokens int
@@ -173,10 +178,10 @@ func (cfg RunConfig) validate() error {
 		return errors.New("eval: SetPath is required")
 	}
 	switch cfg.Group {
-	case GroupBaseline, GroupLexical, GroupHybrid:
+	case GroupBaseline, GroupLexical, GroupHybrid, GroupAgent:
 	default:
-		return fmt.Errorf("eval: group must be one of %s/%s/%s, got %q",
-			GroupBaseline, GroupLexical, GroupHybrid, cfg.Group)
+		return fmt.Errorf("eval: group must be one of %s/%s/%s/%s, got %q",
+			GroupBaseline, GroupLexical, GroupHybrid, GroupAgent, cfg.Group)
 	}
 	if cfg.Repeat < 1 {
 		return fmt.Errorf("eval: repeat must be >= 1, got %d", cfg.Repeat)
@@ -217,7 +222,8 @@ func (cfg RunConfig) resolveChatter() (agent.Chatter, error) {
 // staleness 是 harness 故障而不是业务结论（拿旧索引跑出的数字不可归因）。
 func buildRegistry(ctx context.Context, cfg RunConfig) (*tool.Registry, *retrieval.Index, error) {
 	reg := tool.DefaultRegistry()
-	if cfg.Group == GroupBaseline {
+	if cfg.Group == GroupAgent || cfg.Group == GroupBaseline {
+		// agent 组只要内置工具：轨迹断言不依赖检索，跑评测也不该被索引新鲜度绑架。
 		return reg, nil, nil
 	}
 	opts := retrieval.Options{}
@@ -280,9 +286,11 @@ func runOnce(ctx context.Context, cfg RunConfig, chatter agent.Chatter, reg *too
 	if runErr != nil && !traceHasMaxSteps(trace) {
 		return TaskResult{}, fmt.Errorf("agent.Run: %w", runErr)
 	}
-	g := Grade(task, trace, answer)
-	if hits, ok := collector.hits(); ok {
-		g = GradeWithHits(task, hits, answer)
+	g := GradeTask(task, trace, answer)
+	if !task.IsAgent() {
+		if hits, ok := collector.hits(); ok {
+			g = GradeWithHits(task, hits, answer)
+		}
 	}
 	var resPromptTokens, resCompletionTokens int
 	if cfg.TokenCounter != nil {
@@ -299,6 +307,8 @@ func runOnce(ctx context.Context, cfg RunConfig, chatter agent.Chatter, reg *too
 		SpanRecall:       g.SpanRecall,
 		FirstError:       g.FirstError,
 		Steps:            len(trace),
+		ToolCalls:        len(toolCallSequence(trace)),
+		Tags:             task.Tags,
 		LatencyMS:        latencyMS,
 		PromptTokens:     resPromptTokens,
 		CompletionTokens: resCompletionTokens,

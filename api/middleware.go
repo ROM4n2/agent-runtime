@@ -5,6 +5,7 @@
 package api
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"log/slog"
 	"net"
@@ -67,8 +68,18 @@ func Auth(expectedKey string) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if got == "" || got != expectedKey {
+			authHeader := r.Header.Get("Authorization")
+			const prefix = "Bearer "
+			// 严格 Bearer 方案：裸 token 不接受，避免客户端养成绕过标准头的习惯。
+			if !strings.HasPrefix(authHeader, prefix) {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			got := strings.TrimPrefix(authHeader, prefix)
+			// 常量时间比较：普通 != 会按首个不同字节提前返回，给远程计时攻击
+			// 留下可测的侧信道。ConstantTimeCompare 在长度不等时返回 0，
+			// 不额外泄露「前缀匹配了多少位」。
+			if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(expectedKey)) != 1 {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -84,6 +95,10 @@ type rateLimiter struct {
 	buckets map[string]*tokenBucket
 	rate    float64 // 每秒补充令牌数
 	burst   int     // 桶容量（突发上限）
+	// maxBuckets 是桶表容量上限：按 IP 惰性建桶时，无界 map 会被 IP 喷洒
+	// 打成内存泄漏（每个伪造来源一条）。超限时先清闲置桶，仍超则强制淘汰。
+	maxBuckets int
+	lastSweep  time.Time
 }
 
 type tokenBucket struct {
@@ -94,9 +109,11 @@ type tokenBucket struct {
 // newRateLimiter 构造限流器：rate 为每秒放行请求数，burst 为瞬时突发上限。
 func newRateLimiter(rate float64, burst int) *rateLimiter {
 	return &rateLimiter{
-		buckets: make(map[string]*tokenBucket),
-		rate:    rate,
-		burst:   burst,
+		buckets:    make(map[string]*tokenBucket),
+		rate:       rate,
+		burst:      burst,
+		maxBuckets: 10000,
+		lastSweep:  time.Now(),
 	}
 }
 
@@ -120,11 +137,38 @@ func (rl *rateLimiter) allow(ip string) bool {
 	}
 	b.last = now
 
+	if len(rl.buckets) > rl.maxBuckets || now.Sub(rl.lastSweep) >= time.Minute {
+		rl.evictLocked(now)
+	}
+
 	if b.tokens >= 1 {
 		b.tokens--
 		return true
 	}
 	return false
+}
+
+// evictLocked 清理闲置桶并兜底限容，调用方必须持有 rl.mu。
+// 先按 10 分钟闲置 TTL 删；若仍超上限，按 map 遍历顺序淘汰到上限为止——
+// 这不是 LRU，但在 IP 喷洒场景下「少服务几个来源」优于「进程 OOM」。
+func (rl *rateLimiter) evictLocked(now time.Time) {
+	const idleTTL = 10 * time.Minute
+	limit := rl.maxBuckets
+	if limit <= 0 {
+		limit = 10000
+	}
+	for ip, b := range rl.buckets {
+		if now.Sub(b.last) > idleTTL {
+			delete(rl.buckets, ip)
+		}
+	}
+	for ip := range rl.buckets {
+		if len(rl.buckets) <= limit {
+			break
+		}
+		delete(rl.buckets, ip)
+	}
+	rl.lastSweep = now
 }
 
 // Limit 把限流包装进中间件；超限返回 429，并带 Retry-After 头提示客户端退避。

@@ -5,6 +5,7 @@ import (
 	"agent-runtime/llm"
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -55,6 +56,8 @@ type RunOptions struct {
 	HistoryMessages []llm.Message
 	OnUsage         func(llm.Usage)
 	OnDelta         func(step int, text string)
+	// Limits 是单任务运行时治理参数（ADR-0022）：零值不额外限制。
+	Limits Limits
 }
 
 // RunWithOptions 使用可选参数执行认知循环。
@@ -100,6 +103,11 @@ func RunWithOptions(ctx context.Context, c Chatter, prompt string, reg *tool.Reg
 	}
 
 	step := 0
+	// 治理状态只在本轮循环内累计：token 用 API 实测 usage（软边界），
+	// 工具调用数按逻辑调用计（重试不额外计数，避免瞬时故障被当成超限）。
+	totalTokens := 0
+	toolCalls := 0
+	maxSteps := opts.Limits.maxSteps()
 	emit := func(kind, toolName, detail, callID string) {
 		if onStep != nil {
 			onStep(TraceStep{
@@ -112,7 +120,7 @@ func RunWithOptions(ctx context.Context, c Chatter, prompt string, reg *tool.Reg
 		}
 	}
 
-	for ; step < MaxAgentSteps; step++ {
+	for ; step < maxSteps; step++ {
 		var (
 			resp *llm.AssistantTurn
 			err  error
@@ -138,6 +146,13 @@ func RunWithOptions(ctx context.Context, c Chatter, prompt string, reg *tool.Reg
 		if opts.OnUsage != nil && (resp.Usage.PromptTokens > 0 || resp.Usage.CompletionTokens > 0 || resp.Usage.TotalTokens > 0) {
 			opts.OnUsage(resp.Usage)
 		}
+		// token 预算在每步返回后检查：调用已发生，故超支最多一次调用（软边界，
+		// ADR-0022 决策 5）。超限立即终止，不让模型继续把预算烧穿。
+		totalTokens += usageTokens(resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Usage.TotalTokens)
+		if err := opts.Limits.checkTokens(totalTokens); err != nil {
+			emit(KindError, "", "budget exceeded: tokens", "")
+			return "", err
+		}
 
 		if resp.Content != "" {
 			emit(KindThink, "", resp.Content, "")
@@ -154,6 +169,17 @@ func RunWithOptions(ctx context.Context, c Chatter, prompt string, reg *tool.Reg
 			ToolCalls: resp.ToolCalls,
 		})
 		for _, tc := range resp.ToolCalls {
+			// 白名单先于执行：被提示注入的模型会换工具重试，因此越权调用
+			// 直接终止而不是把错误喂回模型「自纠」（ADR-0022 决策 5）。
+			if !opts.Limits.allowsTool(tc.Function.Name) {
+				emit(KindError, tc.Function.Name, "tool not allowed", tc.ID)
+				return "", fmt.Errorf("%w: %s", ErrToolNotAllowed, tc.Function.Name)
+			}
+			toolCalls++
+			if err := opts.Limits.checkToolCalls(toolCalls); err != nil {
+				emit(KindError, tc.Function.Name, "budget exceeded: tool calls", tc.ID)
+				return "", err
+			}
 			emit(KindToolCall, tc.Function.Name, tc.Function.Arguments, tc.ID)
 
 			res, err := execWithRetry(tc)

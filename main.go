@@ -1,10 +1,12 @@
 package main
 
 import (
+	"agent-runtime/agent"
 	"agent-runtime/api"
 	"agent-runtime/config"
 	"agent-runtime/llm"
 	"agent-runtime/metrics"
+	"agent-runtime/obs"
 	"agent-runtime/retrieval"
 	"agent-runtime/store"
 	"agent-runtime/worker"
@@ -70,6 +72,10 @@ func runWithArgs(args []string) int {
 		slog.Error("DEEPSEEK_API_KEY is not set（环境变量或 config.yaml 任选其一）")
 		return 1
 	}
+	if err := authConfigError(conf.APIAuthKey, f.devMode); err != nil {
+		slog.Error("unsafe auth configuration", slog.Any("error", err))
+		return 1
+	}
 
 	cfg := llm.Config{
 		APIKey:       apiKey,
@@ -89,6 +95,24 @@ func runWithArgs(args []string) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// 可观测（ADR-0023）：端点为空 = noop；端点非法 = 启动失败（不静默降级）。
+	shutdownObs, err := obs.Setup(ctx, obs.Config{
+		Endpoint:    conf.OTelEndpoint,
+		ServiceName: conf.OTelServiceName,
+		SampleRatio: conf.OTelSampleRatio,
+	})
+	if err != nil {
+		slog.Error("init observability", slog.Any("error", err))
+		return 1
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdownObs(shutdownCtx); err != nil {
+			slog.Warn("observability shutdown error", slog.Any("error", err))
+		}
+	}()
 
 	// 检索索引与 store 共享 db_path 文件（DbPath 空则 ":memory:"，与内存 store 语义一致）：
 	// 两者分持连接、WAL 下读写互不阻塞。Open 失败 = 启动失败（显式失败不静默）。
@@ -136,15 +160,25 @@ func runWithArgs(args []string) int {
 		taskTimeout = 30 * time.Second
 	}
 	cfg.HTTPTimeout = taskTimeout
-	p := worker.NewPool(conf.WorkerConcurrency, taskTimeout, s, llm.NewClient(cfg))
+	p := worker.NewPool(conf.WorkerConcurrency, taskTimeout, s,
+		obs.WrapChatter(llm.NewClient(cfg), obs.WithModel(defaultModel(conf.Model))))
 	p.SetMaxQueueSize(conf.MaxQueueSize)
+	p.SetModel(defaultModel(conf.Model))
 	p.SetMaxContextTokens(conf.MaxContextTokens)
 	p.SetSessionHistoryLimit(conf.SessionHistoryLimit)
+	// 运行时治理（ADR-0022）：token/工具调用预算与工具白名单，Start 前注入。
+	p.SetLimits(agent.Limits{
+		MaxTokens:    conf.MaxTaskTokens,
+		MaxToolCalls: conf.MaxToolCalls,
+		AllowedTools: conf.AllowedTools(),
+	})
 	if ss, ok := s.(store.SessionStore); ok {
 		p.SetSessionStore(ss)
 	}
 	// search_docs 进 pool：必须在 Start 前注册，worker 消费任务时才看得到工具 spec。
 	p.RegisterTool(retrieval.SearchTool(idx, f.corpusDir))
+	// 工具 span 装饰器必须在注册完成后统一包装（含 search_docs）。
+	p.WrapTools(obs.WrapTool)
 
 	// 启动补偿（Crash-Recovery / Rehydration）：先把上次进程残留的状态机修复完，
 	// 再开始消费与对外提供服务，消除「幽灵 running」与「遗失 pending」。
@@ -168,7 +202,7 @@ func runWithArgs(args []string) int {
 	h := api.NewHandler(s, p, conf.APIAuthKey)
 	mux := h.Routes()
 
-	srv := newServer(mux)
+	srv := newServer(obs.HTTPMiddleware(mux))
 	errCh := make(chan error, 1) // 缓冲 1，goroutine 送完就走，不会泄露
 
 	go func() {
@@ -210,6 +244,16 @@ func enqueueRecovered(ctx context.Context, p *worker.Pool, ids []string) {
 		}
 		slog.Info("rehydrate: pending tasks requeued", "count", len(ids))
 	}()
+}
+
+// authConfigError 是启动前的 fail-closed 检查：空 API_AUTH_KEY 会让任何
+// 能访问端口的人提交任务、消耗 LLM 配额，因此默认拒绝启动；-dev 是显式的
+// 本地逃生门（与「配置缺失不静默降级」同一纪律）。
+func authConfigError(authKey string, devMode bool) error {
+	if authKey != "" || devMode {
+		return nil
+	}
+	return errors.New("API_AUTH_KEY is not set: refusing to start without authentication (use -dev for local demos)")
 }
 
 // newServer 构造 HTTP 服务器并配置超时，避免慢客户端长期占用连接：

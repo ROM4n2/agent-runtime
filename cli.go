@@ -19,6 +19,7 @@ type cliFlags struct {
 	evalRequested  bool
 	corpusExplicit bool // -corpus 是否显式传入（决定 -eval 分支是否覆写语料口径）
 	helpRequested  bool // -h/-help 已打印用法：退出码 0，但不进入任何执行路径
+	devMode        bool // -dev：允许空 API_AUTH_KEY（仅本地/演示），生产必须关闭
 	eval           evalOpts
 }
 
@@ -41,6 +42,10 @@ func parseFlags(args []string) (cliFlags, int) {
 	fs.StringVar(&f.eval.model, "model", "", "评测记录所用模型（-eval，与服务路径同值）")
 	fs.StringVar(&f.eval.template, "template", "eval-template-v1", "prompt 模板版本标识（-eval，成对受控锁定量）")
 	fs.StringVar(&f.eval.outDir, "out", "docs/eval", "报表输出目录（-eval）")
+	// 门禁阈值（ADR-0022 决策 4）：默认 0 = 不启用，保持 ADR-0018 的退出码语义。
+	fs.Float64Var(&f.eval.minPass, "eval-min-pass", 0, "评测门禁：pass@1 低于该值退出码 3（-eval，0=不启用）")
+	// 空鉴权密钥默认拒绝启动（fail closed）；-dev 是显式的本地逃生门。
+	fs.BoolVar(&f.devMode, "dev", false, "开发模式：允许空 API_AUTH_KEY（仅本地使用，生产禁用）")
 	if err := fs.Parse(args); err != nil {
 		// -h/-help：flag 包已打印用法，帮助是「显式请求」而不是用法错误 → 退出码 0。
 		// 但必须用标记短路，否则 runWithArgs 会继续 config.Load 并起服务。
@@ -73,6 +78,7 @@ type evalOpts struct {
 	seed     int64
 	model    string
 	template string
+	minPass  float64 // pass@1 门禁阈值，0 = 不启用
 }
 
 // evalCorpusDir 决定 -eval 分支的语料口径：评测的语料是仓库根（HITL 口径），
@@ -151,6 +157,7 @@ func runIndexCmd(conf config.Config, corpusDir string) int {
 // Chatter 留 nil（CLI 无注入点）：eval 按 LLMConfig 构造真 client，缺密钥时
 // 由 resolveChatter 显式报错，不静默降级成空跑。
 // 退出码语义（ADR-0018 决策 1）：0 = 跑完（不论业务结论）；1 = harness 故障。
+// 例外：显式启用 -eval-min-pass 时，阈值未达标返回 3（ADR-0022 决策 4）。
 func runEvalCmd(conf config.Config, opts evalOpts) int {
 	if opts.model == "" {
 		opts.model = defaultModel(conf.Model)
@@ -181,6 +188,12 @@ func runEvalCmd(conf config.Config, opts evalOpts) int {
 	if err != nil {
 		slog.Error("eval run failed", slog.Any("error", err))
 		return 1
+	}
+	// 显式门禁：阈值未达标是业务判定，用独立退出码 3 表达（ADR-0022 决策 4）。
+	if err := eval.Gate(report, opts.minPass); err != nil {
+		slog.Error("eval gate failed", slog.Any("error", err),
+			"pass_at_1", report.PassAt1(), "threshold", opts.minPass)
+		return 3
 	}
 	slog.Info("eval run finished",
 		"group", report.Group,

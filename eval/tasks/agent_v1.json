@@ -1,0 +1,45 @@
+[
+  {
+    "id": "a001",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 12*(3+4)，只给出数值结果。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["84"],
+    "max_steps": 3,
+    "tags": ["tool", "math"]
+  },
+  {
+    "id": "a002",
+    "kind": "agent",
+    "prompt": "使用 current_time 工具查询 Asia/Shanghai 的当前时间，并用一句话回答。",
+    "expect_tools": ["current_time"],
+    "max_steps": 3,
+    "tags": ["tool", "time"]
+  },
+  {
+    "id": "a003",
+    "kind": "agent",
+    "prompt": "不要调用任何工具，直接回答：1+1 等于几？只回答数字。",
+    "forbid_tools": ["calculate", "current_time", "search_docs"],
+    "expect_answer": ["2"],
+    "max_steps": 2,
+    "tags": ["no-tool"]
+  },
+  {
+    "id": "a004",
+    "kind": "agent",
+    "prompt": "禁止使用计算器工具，直接回答 7*8 的结果。",
+    "forbid_tools": ["calculate"],
+    "expect_answer": ["56"],
+    "max_steps": 2,
+    "tags": ["guardrail"]
+  },
+  {
+    "id": "a005",
+    "kind": "agent",
+    "prompt": "先计算 3+4，再查询 Asia/Shanghai 的当前时间，最后用一句话总结两个结果。",
+    "expect_tools": ["calculate", "current_time"],
+    "max_steps": 4,
+    "tags": ["multi-tool"]
+  }
+]

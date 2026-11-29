@@ -68,6 +68,7 @@
 
    retrieval/  (独立顶层：FTS5 + vec0 + RRF 混合检索，零反向依赖)
    metrics/    (leaf：Prometheus 文本指标，sync/atomic)
+   obs/        (leaf：OpenTelemetry GenAI span 装饰器与 OTLP 导出)
    config/     (leaf：扁平配置解析，环境变量 > config.yaml > 默认值)
    prompts/    (版本化系统提示词，go:embed 内嵌)
 ```
@@ -80,8 +81,9 @@
 | `agent/tool/` | 工具系统 | `Tool` 接口、参数解析与执行，内置 `calculate` / `current_time` | `llm/` |
 | `agent/` | 认知内核 | `TraceStep`、`traceBuffer`、`Engine`（ReAct 循环）、步骤回调 | `llm/`, `agent/tool/` |
 | `store/` | 任务状态持久化 | `TaskStore` / `SessionStore` 接口、内存与 SQLite 双实现 | 零内部依赖 |
-| `worker/` | 并发调度器 | `Pool`（Goroutine 池）、抢占、超时、取消树、状态流转 | `store/`, `agent/`, `metrics/` |
+| `worker/` | 并发调度器 | `Pool`（Goroutine 池）、抢占、超时、取消树、状态流转、治理终态归因 | `store/`, `agent/`, `metrics/`, `obs/` |
 | `api/` | HTTP 接入与网关 | 路由中间件链、JSON 契约、`TaskRunner` 消费者接口、Demo | `store/`, `agent/`, `metrics/` |
+| `obs/` | 可观测装饰层 | `invoke_agent`/`chat`/`execute_tool` span、traceparent 提取、OTLP/HTTP 导出 | `agent/`, `agent/tool/`, `llm/` |
 | `retrieval/` | 混合检索 | FTS5 词法 + vec0 向量 KNN + RRF 融合 | `llm/`（embed 客户端） |
 | `main.go` | 组合根 | 读取配置、依赖注入组装、优雅停机 | 全部包 |
 
@@ -97,7 +99,7 @@
   `POST /run` 可绑定 `session_id`，打破单轮任务孤岛。
 - **纯算法滑动窗口压缩**：`agent.CompactMessages` 无堆逃逸 Token 估算，首尾强锚定（System 提示 + 最新一轮），
   中间轮次按 User 边界折半截断并插入系统折叠注记，**零 LLM 调用开销**根除 Context Window 爆炸。
-- **可观测性与诊断**：`/metrics` 以 Prometheus 文本格式暴露 `agent_tasks_*` 任务生命周期指标与 `agent_llm_*` 上游重试与 Token 成本指标（`sync/atomic` 实现，零依赖）；`tasks` 表持久化单任务 `prompt_tokens`/`completion_tokens`；`/healthz` 存活探针；独立端口/mux 提供 `/debug/pprof/*` 性能分析；指标仅暴露聚合计数，不含任务内容或上游响应体。
+- **可观测性与诊断**：`/metrics` 以 Prometheus 文本格式暴露 `agent_tasks_*` 任务生命周期指标、`agent_llm_*` 上游重试与 Token 成本指标，以及 `agent_governance_*` 预算/白名单拦截计数（`sync/atomic` 实现，零依赖）；`tasks` 表持久化单任务 `prompt_tokens`/`completion_tokens`；可选 OTLP 链路追踪（ADR-0023）输出 `invoke_agent → chat → execute_tool` span 树，零内容采集；`/healthz` 存活探针；独立端口/mux 提供 `/debug/pprof/*` 性能分析；指标仅暴露聚合计数，不含任务内容或上游响应体。
 
 ---
 

@@ -97,3 +97,17 @@ func (r *Registry) Execute(ctx context.Context, call llm.ToolCall) string {
 	}
 	return out
 }
+
+// Wrap 用 fn 包装当前已注册的每个工具（装饰器模式，ADR-0023）。
+// 必须在 Start/首次执行前调用：在飞任务持有的是注册表引用，不存在快照问题，
+// 但执行中途换实现会让同一任务的 span 归属不一致。
+func (r *Registry) Wrap(fn func(Tool) Tool) {
+	if fn == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for name, t := range r.tools {
+		r.tools[name] = fn(t)
+	}
+}

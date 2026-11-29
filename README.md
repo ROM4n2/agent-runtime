@@ -41,7 +41,8 @@ worker 以 **think → call tool → observe** 的多步认知循环执行 agent
 ```
 
 > 中间件链：`Recover → RequestID → 限流(20/s, 突发40) → 鉴权(Bearer)`。
-> 生产必须设 `API_AUTH_KEY` 开启鉴权；不设则开发模式放行。
+> 生产必须设 `API_AUTH_KEY` 开启鉴权；未设置时服务默认拒绝启动（fail closed），
+> 仅本地演示可显式加 `-dev` 放行。
 >
 > 路由分两组：业务路由（`POST /run`、`GET /tasks/{id}`、`POST /tasks/{id}/cancel`、
 > `GET /tasks/{id}/events`）走完整中间件链；
@@ -57,8 +58,8 @@ worker 以 **think → call tool → observe** 的多步认知循环执行 agent
 ```powershell
 # 方式一：环境变量
 $env:DEEPSEEK_API_KEY = "sk-你的key"
-$env:API_AUTH_KEY = "你的服务端密钥"   # 可选，不设则开发模式放行鉴权
-go run .
+$env:API_AUTH_KEY = "你的服务端密钥"   # 生产必填；本地不设时需加 -dev
+go run . -dev   # 仅本地演示：允许空 API_AUTH_KEY
 ```
 
 ```powershell
@@ -67,7 +68,7 @@ Copy-Item config.yaml.example config.yaml   # 然后填真实值
 go run .
 ```
 
-`config.yaml` 已被 `.gitignore` 忽略。只支持扁平的 `key: value`，解析到嵌套或未知 key 会直接启动失败，不静默忽略。已支持 14 项配置：`deepseek_api_key`、`api_auth_key`、`model`、`db_path`、`task_timeout_seconds`、`embed_base_url`、`embed_api_key`、`embed_model`、`embed_dim`、`max_queue_size`、`worker_concurrency`、`max_context_tokens`、`session_history_limit`、`pprof_addr`：
+`config.yaml` 已被 `.gitignore` 忽略。只支持扁平的 `key: value`，解析到嵌套或未知 key 会直接启动失败，不静默忽略。已支持 20 项配置：`deepseek_api_key`、`api_auth_key`、`model`、`db_path`、`task_timeout_seconds`、`embed_base_url`、`embed_api_key`、`embed_model`、`embed_dim`、`max_queue_size`、`worker_concurrency`、`max_context_tokens`、`session_history_limit`、`pprof_addr`、`max_task_tokens`、`max_tool_calls`、`tool_allowlist`、`otel_endpoint`、`otel_service_name`、`otel_sample_ratio`：
 
 ```yaml
 deepseek_api_key: "sk-你的key"
@@ -80,6 +81,12 @@ worker_concurrency: 3   # 可选：后台并发 Worker 数量（正整数，默�
 max_context_tokens: 16000 # 可选：会话多轮对话上下文 Token 预算上限（正整数，默认 16000），环境变量 MAX_CONTEXT_TOKENS 优先级更高
 session_history_limit: 100 # 可选：组装会话历史时拉取的最大消息条数（正整数，默认 100），环境变量 SESSION_HISTORY_LIMIT 优先级更高
 pprof_addr: ""   # 可选：非空则在独立端口暴露 /debug/pprof（如 127.0.0.1:6060）；空 = 关闭，环境变量 PPROF_ADDR 优先级更高
+max_task_tokens: 0   # 可选：单任务 token 上限（0=不限，ADR-0022）；环境变量 MAX_TASK_TOKENS
+max_tool_calls: 0    # 可选：单任务工具调用上限（0=不限）；环境变量 MAX_TOOL_CALLS
+tool_allowlist: ""   # 可选：逗号分隔工具白名单（空=全部允许）；环境变量 TOOL_ALLOWLIST
+otel_endpoint: ""    # 可选：OTLP/HTTP 端点（如 http://127.0.0.1:4318）；空=关闭追踪，ADR-0023
+otel_service_name: "agent-runtime" # 可选：trace 的 service.name
+otel_sample_ratio: 1.0             # 可选：[0,1] 根 span 采样率；生产建议 0.1
 # embed_* 四项为检索功能的向量通道配置（ADR-0017），全部留空 = 纯词法检索（lexical）
 # 本地 Ollama 等免密向量引擎无需鉴权时，embed_api_key 可以留空
 embed_base_url: "http://localhost:11434/v1"   # OpenAI 兼容 embeddings 端点
@@ -105,6 +112,9 @@ go run . -eval -group lexical -repeat 3 -template eval-template-v2
 # 混合召回组（本地 Ollama 768 维向量 + FTS5 BM25 + RRF 融合倒数排序）：
 $env:EMBED_BASE_URL="http://localhost:11434/v1"; $env:EMBED_MODEL="nomic-embed-text:latest"; $env:EMBED_DIM="768"
 go run . -eval -group hybrid -repeat 3 -template eval-template-v2
+
+# 3. Agent 轨迹评测（ADR-0022）：工具选择/答案片段/禁止项，repeat 才有 pass^k 意义
+go run . -eval -group agent -set eval/tasks/agent_v1.json -repeat 3 -out docs/eval -eval-min-pass 0.6
 ```
 
 ### Docker
@@ -154,7 +164,7 @@ Status 取值：`pending` → `running` → `done` / `failed`
 
 ## Observability
 
-`GET /metrics` 以 Prometheus 文本格式暴露进程内计数（`sync/atomic` 实现，零第三方依赖）：
+`GET /metrics` 以 Prometheus 文本格式暴露进程内计数（`sync/atomic` 实现，零第三方依赖）：任务生命周期、上游重试/Token 成本，以及运行期治理拦截计数（`agent_governance_budget_exceeded_total` / `agent_governance_tool_denied_total`）。可观测性另有可选的 OTLP 链路追踪（ADR-0023）：设置 `otel_endpoint` 后输出 `invoke_agent → chat → execute_tool` span 树，零内容采集。
 
 | 指标 | 类型 | 含义 |
 |------|------|------|
@@ -188,7 +198,7 @@ Token 框填一次就会存进浏览器 `localStorage`，下次打开自动回�
 ## Testing
 
 ```powershell
-GOWORK=off go test -race ./... -count=1  # 360 个测试用例 / 545 个测试分支全绿，零 race
+GOWORK=off go test -race ./... -count=1  # 602 个测试全绿，零 race
 go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
 ```
 
@@ -230,6 +240,7 @@ agent-runtime/
 │   ├── demo.go / demo.html # go:embed 零依赖离线单页 Demo
 ├── agent/                # 认知内核（ReAct 循环，支持 context 抢占与 OnUsage 累加）
 │   ├── engine.go         # Run / RunWithOptions 多步决策循环
+│   ├── limits.go         # 单任务治理：token/工具调用预算与工具白名单（ADR-0022）
 │   ├── compactor.go      # 纯算法无逃逸滑动窗口压缩器（轮次安全截断与折叠注记）
 │   ├── trace.go          # 有界 TraceBuffer 环形缓冲与实时 TraceEvent 双轨广播
 │   └── tool/             # 独立工具注册表与契约
@@ -241,6 +252,7 @@ agent-runtime/
 │   ├── pool.go           # Push-Notify 事务性抢占并发池、两阶段停机、排队排空
 │   ├── cancel.go         # POST /tasks/{id}/cancel 抢占取消（解耦 pool.go 防体积膨胀）
 │   ├── usage.go          # Token 成本累加与持久化回写（无论任务成败均记录）
+│   ├── terminal.go       # 任务终态归因（取消/超时/预算/白名单）与治理审计（ADR-0022/0024）
 │   ├── session.go        # 会话多轮组装（历史拉取+上下文压缩）与轮次写回（防 pool.go 膨胀）
 │   └── metrics.go        # 在飞 gauge 语义（抢占 +1，与终态 -1 严格成对）
 ├── retrieval/            # 混合检索即工具（独立领域包，零反向依赖）
@@ -254,7 +266,10 @@ agent-runtime/
 │   ├── run.go            # 评测协调器（成对受控参数锁定、索引预检）
 │   ├── collector.go      # 运行时无截断全文证据收集器
 │   ├── grader.go         # 程序化 Span 覆盖率判定器（禁 LLM-as-Judge）
-│   ├── aggregate.go      # 分布指标计算器（中位数、P25、P75）
+│   ├── agent_grader.go   # Agent 轨迹判定：工具子序列/答案片段/禁止项（ADR-0022）
+│   ├── aggregate.go      # 分布指标与 pass@1/pass^k/按 tag 聚合
+│   ├── aggregate_view.go # 聚合表读取与渲染视图（体积门禁拆分）
+│   ├── gate.go           # 显式 pass@1 门禁（退出码 3）
 │   └── report.go         # 结构化 Markdown / JSON 报表渲染与落盘
 ├── prompts/              # 版本化系统提示词（go:embed 内嵌）
 │   ├── prompts.go        # Get(version) 模板管理器
@@ -271,6 +286,7 @@ agent-runtime/
 │   ├── retry.go          # 429/5xx 指数退避与 Retry-After 解析（请求体逐次重建）
 │   └── stream.go         # ChatWithToolsStream 原生 SSE 流式解析（首包前可重试、产出后禁重试）
 ├── metrics/              # 监控度量（sync/atomic 零依赖 Prometheus 格式；pending 由装配层注入）
+├── obs/                  # OpenTelemetry GenAI 追踪（OTLP/HTTP，零内容采集，ADR-0023）
 ├── config/               # 扁平配置解析器（环境变量 > config.yaml > 默认值）
 ├── docs/                 # ADR 决策记录、设计规格、实施计划与实测报表
 ├── .github/workflows/    # CI 门禁：build / vet / 架构门禁 / test -race / gofmt
@@ -279,7 +295,7 @@ agent-runtime/
 
 ## Tech Stack
 
-Go 1.24+ · modernc.org/sqlite (纯 Go 无 CGO) · slog · Docker · DeepSeek API · 本地 Ollama (nomic-embed-text) · 以标准库为主（`net/http` / `embed` / `go/parser` / `httptest` / `sync/atomic`）。
+Go 1.26 · modernc.org/sqlite (纯 Go 无 CGO) · OpenTelemetry (OTLP/HTTP) · slog · Docker · DeepSeek API · 本地 Ollama (nomic-embed-text) · 以标准库为主（`net/http` / `embed` / `go/parser` / `httptest` / `sync/atomic` / `crypto/subtle`）。
 
 ## License
 

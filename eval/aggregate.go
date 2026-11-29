@@ -18,12 +18,19 @@ const (
 	keyLatencyP50         = "latency_p50"
 	keyLatencyP95         = "latency_p95"
 	keyStepsMean          = "steps_mean"
+	keyToolCallsMean      = "tool_calls_mean"
+	keyPassAt1            = "pass_at_1"
+	keyPassPowK           = "pass_pow_k"
+	keySuccessByTag       = "success_by_tag"
 	keyTasks              = "tasks"
 	keyTaskID             = "id"
 	keyTaskScope          = "scope"
 	keyTaskSuccess        = "success"
 	keyTaskSuccessRate    = "success_rate"
+	keyTaskPassPowK       = "pass_pow_k"
 	keyTaskStepsMed       = "steps_median"
+	keyTaskToolCallsMed   = "tool_calls_median"
+	keyTaskTags           = "tags"
 	keyTaskLatencyMSMed   = "latency_ms_median"
 	keyTaskFirstErrorMode = "first_error"
 )
@@ -52,12 +59,14 @@ func aggregate(tasks []Task, results []TaskResult) map[string]any {
 	recalls := make([]float64, 0, len(results))
 	latencies := make([]float64, 0, len(results))
 	steps := make([]int, 0, len(results))
+	toolCalls := make([]int, 0, len(results))
 	firstErrDist := make(map[string]int, len(results))
 	for _, r := range results {
 		successes = append(successes, boolToFloat(r.Success))
 		recalls = append(recalls, r.SpanRecall)
 		latencies = append(latencies, float64(r.LatencyMS))
 		steps = append(steps, r.Steps)
+		toolCalls = append(toolCalls, r.ToolCalls)
 		firstErrDist[firstErrorLabel(r.FirstError)]++
 	}
 
@@ -77,6 +86,10 @@ func aggregate(tasks []Task, results []TaskResult) map[string]any {
 		keyLatencyP50:       percentile(latencies, 0.50),
 		keyLatencyP95:       percentile(latencies, 0.95),
 		keyStepsMean:        meanInt(steps),
+		keyToolCallsMean:    meanInt(toolCalls),
+		keyPassAt1:          meanFloat(successes),
+		keyPassPowK:         passPowK(tasks, byTask),
+		keySuccessByTag:     successByTag(tasks, byTask),
 		keyTasks:            perTask,
 	}
 }
@@ -100,8 +113,11 @@ func taskEntry(tk Task, rs []TaskResult) map[string]any {
 		keyTaskScope:          tk.Scope,
 		keyTaskSuccess:        success,
 		keyTaskSuccessRate:    rate,
+		keyTaskPassPowK:       allSuccess(rs),
 		keySpanRecallMedian:   median(projectFloats(rs, func(r TaskResult) float64 { return r.SpanRecall })),
 		keyTaskStepsMed:       median(projectFloats(rs, func(r TaskResult) float64 { return float64(r.Steps) })),
+		keyTaskToolCallsMed:   median(projectFloats(rs, func(r TaskResult) float64 { return float64(r.ToolCalls) })),
+		keyTaskTags:           tk.Tags,
 		keyTaskLatencyMSMed:   median(projectFloats(rs, func(r TaskResult) float64 { return float64(r.LatencyMS) })),
 		keyTaskFirstErrorMode: modeFirstError(rs),
 	}
@@ -210,121 +226,84 @@ func boolToFloat(b bool) float64 {
 	return 0
 }
 
-// ---- 聚合表读取（report.go 渲染用；键名与上面的常量同一处） ----
-
-// taskAgg 是单任务跨 repeat 的聚合视图：markdown 逐任务明细表的数据源。
-type taskAgg struct {
-	ID            string
-	Scope         string
-	Success       bool
-	SuccessRate   float64
-	SpanRecallMed float64
-	StepsMed      float64
-	LatencyMSMed  float64
-	FirstError    string
+// meanFloat 求 float 序列均值；空序列记 0（防御，正常路径 repeat>=1）。
+func meanFloat(vals []float64) float64 {
+	if len(vals) == 0 {
+		return 0
+	}
+	var sum float64
+	for _, v := range vals {
+		sum += v
+	}
+	return sum / float64(len(vals))
 }
 
-// decodeTaskAggs 从聚合表读回逐任务条目。容忍两种底层形态：内存态
-// []map[string]any 与 JSON 往返后的 []any（元素为 map[string]any）——
-// 报表要能被「读 JSON 再渲染」的路径复用，类型断言写死一种会静默出空表。
-func decodeTaskAggs(m map[string]any) []taskAgg {
-	switch raw := m[keyTasks].(type) {
-	case []map[string]any:
-		out := make([]taskAgg, 0, len(raw))
-		for _, e := range raw {
-			out = append(out, decodeTaskAgg(e))
+// allSuccess 是 pass^k 的单任务口径：k 次重复全部成功才为真。
+// 严格口径（不是多数决）：稳定性问题恰恰表现为「大部分成功、偶尔失败」，
+// 多数决会把这类抖动藏起来。
+func allSuccess(rs []TaskResult) bool {
+	if len(rs) == 0 {
+		return false
+	}
+	for _, r := range rs {
+		if !r.Success {
+			return false
 		}
-		return out
-	case []any:
-		out := make([]taskAgg, 0, len(raw))
-		for _, e := range raw {
-			em, ok := e.(map[string]any)
-			if !ok {
-				continue
+	}
+	return true
+}
+
+// passPowK 对所有任务取「k 次全过」的平均；无结果的任务计 0。
+func passPowK(tasks []Task, byTask map[string][]TaskResult) float64 {
+	if len(tasks) == 0 {
+		return 0
+	}
+	passed := 0
+	for _, tk := range tasks {
+		if allSuccess(byTask[tk.ID]) {
+			passed++
+		}
+	}
+	return float64(passed) / float64(len(tasks))
+}
+
+// successByTag 按标签归组计算 pass@1 与任务数。多标签任务在每个标签下各计一次
+// （标签是横向切片，不是互斥分类）；无标签任务归入 untagged，禁止静默丢失。
+func successByTag(tasks []Task, byTask map[string][]TaskResult) map[string]any {
+	type bucket struct {
+		tasks int
+		runs  int
+		wins  int
+	}
+	buckets := make(map[string]*bucket)
+	for _, tk := range tasks {
+		tags := tk.Tags
+		if len(tags) == 0 {
+			tags = []string{"untagged"}
+		}
+		rs := byTask[tk.ID]
+		for _, tag := range tags {
+			b := buckets[tag]
+			if b == nil {
+				b = &bucket{}
+				buckets[tag] = b
 			}
-			out = append(out, decodeTaskAgg(em))
-		}
-		return out
-	}
-	return nil
-}
-
-func decodeTaskAgg(e map[string]any) taskAgg {
-	return taskAgg{
-		ID:            stringField(e, keyTaskID),
-		Scope:         stringField(e, keyTaskScope),
-		Success:       boolField(e, keyTaskSuccess),
-		SuccessRate:   floatField(e, keyTaskSuccessRate),
-		SpanRecallMed: floatField(e, keySpanRecallMedian),
-		StepsMed:      floatField(e, keyTaskStepsMed),
-		LatencyMSMed:  floatField(e, keyTaskLatencyMSMed),
-		FirstError:    stringField(e, keyTaskFirstErrorMode),
-	}
-}
-
-func stringField(m map[string]any, key string) string {
-	v, _ := m[key].(string)
-	return v
-}
-
-func boolField(m map[string]any, key string) bool {
-	v, _ := m[key].(bool)
-	return v
-}
-
-func floatField(m map[string]any, key string) float64 {
-	v, _ := m[key].(float64)
-	return v
-}
-
-// firstErrorCounts 取首错分布全量并按计数降序排（并列按键名升序，保证可复现）。
-// 渲染在 report.go：聚合只负责把顺序排定，不负责排版。
-// 容忍两种底层形态（与 decodeTaskAggs 同风格）：内存态 map[string]int 与
-// JSON 往返后的 map[string]any（计数值是 float64，也可能是手工构造的 int）——
-// 报表要能被「读 JSON 再渲染」的路径复用，只断言一种会让往返后的分布
-// 静默渲染成「（无）」的假空报表。
-func firstErrorCounts(m map[string]any) []firstErrorCount {
-	var dist map[string]int
-	switch raw := m[keyFirstErrorDist].(type) {
-	case map[string]int:
-		dist = raw
-	case map[string]any:
-		dist = make(map[string]int, len(raw))
-		for label, v := range raw {
-			switch c := v.(type) {
-			case float64:
-				dist[label] = int(c)
-			case int:
-				dist[label] = c
+			b.tasks++
+			for _, r := range rs {
+				b.runs++
+				if r.Success {
+					b.wins++
+				}
 			}
 		}
-	default:
-		return nil
 	}
-	counts := make([]firstErrorCount, 0, len(dist))
-	for label, c := range dist {
-		counts = append(counts, firstErrorCount{Label: label, Count: c})
-	}
-	sort.Slice(counts, func(i, j int) bool {
-		if counts[i].Count != counts[j].Count {
-			return counts[i].Count > counts[j].Count
+	out := make(map[string]any, len(buckets))
+	for tag, b := range buckets {
+		rate := 0.0
+		if b.runs > 0 {
+			rate = float64(b.wins) / float64(b.runs)
 		}
-		return counts[i].Label < counts[j].Label
-	})
-	return counts
-}
-
-// firstErrorTop 截取首错分布前 N 项（报表「首错 Top3」用）。
-func firstErrorTop(m map[string]any, n int) []firstErrorCount {
-	counts := firstErrorCounts(m)
-	if len(counts) > n {
-		counts = counts[:n]
+		out[tag] = map[string]any{"tasks": b.tasks, "pass_at_1": rate}
 	}
-	return counts
-}
-
-// firstErrorCount 是首错分布的一项（标签 + 计数）。
-type firstErrorCount struct {
-	Label string
-	Count int
+	return out
 }

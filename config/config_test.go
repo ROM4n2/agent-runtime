@@ -23,6 +23,12 @@ func isolateEnv(t *testing.T) {
 	t.Setenv("MAX_CONTEXT_TOKENS", "")
 	t.Setenv("SESSION_HISTORY_LIMIT", "")
 	t.Setenv("PPROF_ADDR", "")
+	t.Setenv("MAX_TASK_TOKENS", "")
+	t.Setenv("MAX_TOOL_CALLS", "")
+	t.Setenv("TOOL_ALLOWLIST", "")
+	t.Setenv("OTEL_ENDPOINT", "")
+	t.Setenv("OTEL_SERVICE_NAME", "")
+	t.Setenv("OTEL_SAMPLE_RATIO", "")
 }
 
 func writeCfg(t *testing.T, content string) string {
@@ -40,7 +46,7 @@ func TestLoad_MissingFileIsNotAnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("配置文件可选，不应报错：%v", err)
 	}
-	want := Config{MaxQueueSize: 10000, WorkerConcurrency: 3, MaxContextTokens: 16000, SessionHistoryLimit: 100}
+	want := Config{MaxQueueSize: 10000, WorkerConcurrency: 3, MaxContextTokens: 16000, SessionHistoryLimit: 100, OTelServiceName: "agent-runtime", OTelSampleRatio: 1}
 	if cfg != want {
 		t.Errorf("cfg = %+v, want %+v", cfg, want)
 	}

@@ -24,6 +24,11 @@ var (
 	promptTokens     atomic.Int64
 	completionTokens atomic.Int64
 
+	// 运行时治理（ADR-0022）：被预算/白名单拦下的任务数。它们是「治理是否真的
+	// 在生效」的唯一进程级证据——没有计数，拦截只存在于日志里。
+	budgetExceeded atomic.Int64
+	toolDenied     atomic.Int64
+
 	// pendingSource 由装配层注入（见 SetPendingSource），在 scrape 时刻回调取积压数。
 	// 用回调而不是让 metrics import store：architecture_test.go 的 AST DAG 白名单
 	// 里 metrics 的允许 import 集为空，反向依赖会直接让架构门禁失败。
@@ -96,6 +101,16 @@ func AddTokens(prompt, completion int) {
 	}
 }
 
+// IncBudgetExceeded 在任务因 token / 工具调用预算越界而终止时调用（ADR-0022）。
+func IncBudgetExceeded() {
+	budgetExceeded.Add(1)
+}
+
+// IncToolDenied 在任务因工具不在白名单而终止时调用（ADR-0022）。
+func IncToolDenied() {
+	toolDenied.Add(1)
+}
+
 // Handler 返回 Prometheus 文本格式的指标端点（text/plain; version=0.0.4）。
 // 请求上下文会传给 pendingSource，使 scrape 能随客户端断连及时释放。
 func Handler() http.Handler {
@@ -116,6 +131,8 @@ func expose(ctx context.Context) string {
 	b = appendMetric(b, "agent_llm_retries_total", "counter", "Upstream LLM retries performed", retries.Load())
 	b = appendMetric(b, "agent_llm_prompt_tokens_total", "counter", "Prompt tokens consumed by upstream LLM calls", promptTokens.Load())
 	b = appendMetric(b, "agent_llm_completion_tokens_total", "counter", "Completion tokens consumed by upstream LLM calls", completionTokens.Load())
+	b = appendMetric(b, "agent_governance_budget_exceeded_total", "counter", "Tasks terminated by token or tool-call budget", budgetExceeded.Load())
+	b = appendMetric(b, "agent_governance_tool_denied_total", "counter", "Tasks terminated by tool allowlist denial", toolDenied.Load())
 	if v, ok := pendingValue(ctx); ok {
 		b = appendMetric(b, "agent_tasks_pending", "gauge", "Tasks waiting in the queue", v)
 	}

@@ -31,6 +31,37 @@ type Config struct {
 	SessionHistoryLimit int
 	// PprofAddr 非空则在独立端口暴露 /debug/pprof（ADR-0021 决策 4）；空 = 不启用。
 	PprofAddr string
+	// 运行时治理（ADR-0022）：0 = 不限制；ToolAllowlist 为逗号分隔的工具名，
+	// 空 = 全部允许。保存原始串而非切片，保持 Config 可比较（测试按值断言）。
+	MaxTaskTokens int
+	MaxToolCalls  int
+	ToolAllowlist string
+
+	// 可观测（ADR-0023）：Endpoint 空 = 关闭；SampleRatio 仅当显式配置时
+	// 生效（0 是合法的「不采样」，因此不能把零值当未配置）。
+	OTelEndpoint    string
+	OTelServiceName string
+	OTelSampleRatio float64
+	otelSampleSet   bool
+}
+
+// AllowedTools 把逗号分隔白名单拆成去空白、去空项的切片。
+// 空串返回 nil（= 不启用白名单），与 agent.Limits 的零值语义一致。
+func (c Config) AllowedTools() []string {
+	if strings.TrimSpace(c.ToolAllowlist) == "" {
+		return nil
+	}
+	parts := strings.Split(c.ToolAllowlist, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if name := strings.TrimSpace(p); name != "" {
+			out = append(out, name)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // defaultPath 是约定俗成的配置文件位置，相对进程工作目录。
@@ -118,6 +149,47 @@ func Load(path string) (Config, error) {
 	if sessionHistoryLimit <= 0 {
 		sessionHistoryLimit = 100
 	}
+	maxTaskTokens := fileCfg.MaxTaskTokens
+	if envTokens := os.Getenv("MAX_TASK_TOKENS"); envTokens != "" {
+		v, err := strconv.Atoi(envTokens)
+		if err != nil {
+			return Config{}, fmt.Errorf("config: invalid MAX_TASK_TOKENS %q: %w", envTokens, err)
+		}
+		if v < 0 {
+			return Config{}, fmt.Errorf("config: MAX_TASK_TOKENS cannot be negative: %d", v)
+		}
+		maxTaskTokens = v
+	}
+	maxToolCalls := fileCfg.MaxToolCalls
+	if envCalls := os.Getenv("MAX_TOOL_CALLS"); envCalls != "" {
+		v, err := strconv.Atoi(envCalls)
+		if err != nil {
+			return Config{}, fmt.Errorf("config: invalid MAX_TOOL_CALLS %q: %w", envCalls, err)
+		}
+		if v < 0 {
+			return Config{}, fmt.Errorf("config: MAX_TOOL_CALLS cannot be negative: %d", v)
+		}
+		maxToolCalls = v
+	}
+	otelRatio := fileCfg.OTelSampleRatio
+	sampleSet := fileCfg.otelSampleSet
+	if envRatio := os.Getenv("OTEL_SAMPLE_RATIO"); envRatio != "" {
+		v, err := strconv.ParseFloat(envRatio, 64)
+		if err != nil {
+			return Config{}, fmt.Errorf("config: invalid OTEL_SAMPLE_RATIO %q: %w", envRatio, err)
+		}
+		otelRatio, sampleSet = v, true
+	}
+	if !sampleSet {
+		otelRatio = 1.0 // ADR-0023 决策 5：默认全采样（演示/排障优先）
+	}
+	if otelRatio < 0 || otelRatio > 1 {
+		return Config{}, fmt.Errorf("config: otel_sample_ratio must be in [0,1], got %v", otelRatio)
+	}
+	otelServiceName := firstNonEmpty(os.Getenv("OTEL_SERVICE_NAME"), fileCfg.OTelServiceName)
+	if otelServiceName == "" {
+		otelServiceName = "agent-runtime"
+	}
 	return Config{
 		DeepSeekAPIKey:      firstNonEmpty(os.Getenv("DEEPSEEK_API_KEY"), fileCfg.DeepSeekAPIKey),
 		APIAuthKey:          firstNonEmpty(os.Getenv("API_AUTH_KEY"), fileCfg.APIAuthKey),
@@ -133,6 +205,13 @@ func Load(path string) (Config, error) {
 		MaxContextTokens:    maxContextTokens,
 		SessionHistoryLimit: sessionHistoryLimit,
 		PprofAddr:           firstNonEmpty(os.Getenv("PPROF_ADDR"), fileCfg.PprofAddr),
+		MaxTaskTokens:       maxTaskTokens,
+		MaxToolCalls:        maxToolCalls,
+		ToolAllowlist:       firstNonEmpty(os.Getenv("TOOL_ALLOWLIST"), fileCfg.ToolAllowlist),
+		OTelEndpoint:        firstNonEmpty(os.Getenv("OTEL_ENDPOINT"), fileCfg.OTelEndpoint),
+		OTelServiceName:     otelServiceName,
+		OTelSampleRatio:     otelRatio,
+		otelSampleSet:       sampleSet,
 	}, nil
 }
 
@@ -244,8 +323,42 @@ func loadFile(path string) (Config, error) {
 			cfg.SessionHistoryLimit = n
 		case "pprof_addr":
 			cfg.PprofAddr = value
+		case "max_task_tokens":
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				return cfg, fmt.Errorf("config: %s:%d max_task_tokens 必须是整数：%q", path, lineNo, value)
+			}
+			if n < 0 {
+				return cfg, fmt.Errorf("config: %s:%d max_task_tokens 不能为负：%d", path, lineNo, n)
+			}
+			cfg.MaxTaskTokens = n
+		case "max_tool_calls":
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				return cfg, fmt.Errorf("config: %s:%d max_tool_calls 必须是整数：%q", path, lineNo, value)
+			}
+			if n < 0 {
+				return cfg, fmt.Errorf("config: %s:%d max_tool_calls 不能为负：%d", path, lineNo, n)
+			}
+			cfg.MaxToolCalls = n
+		case "tool_allowlist":
+			cfg.ToolAllowlist = value
+		case "otel_endpoint":
+			cfg.OTelEndpoint = value
+		case "otel_service_name":
+			cfg.OTelServiceName = value
+		case "otel_sample_ratio":
+			v, err := strconv.ParseFloat(value, 64)
+			if err != nil {
+				return cfg, fmt.Errorf("config: %s:%d otel_sample_ratio 必须是小数：%q", path, lineNo, value)
+			}
+			if v < 0 || v > 1 {
+				return cfg, fmt.Errorf("config: %s:%d otel_sample_ratio 必须在 [0,1]：%v", path, lineNo, v)
+			}
+			cfg.OTelSampleRatio = v
+			cfg.otelSampleSet = true
 		default:
-			return cfg, fmt.Errorf("config: %s:%d 未知配置项 %q（只支持 deepseek_api_key、api_auth_key、db_path、task_timeout_seconds、embed_base_url、embed_api_key、embed_model、embed_dim、model、max_queue_size、worker_concurrency、max_context_tokens、session_history_limit、pprof_addr）", path, lineNo, key)
+			return cfg, fmt.Errorf("config: %s:%d 未知配置项 %q（只支持 deepseek_api_key、api_auth_key、db_path、task_timeout_seconds、embed_base_url、embed_api_key、embed_model、embed_dim、model、max_queue_size、worker_concurrency、max_context_tokens、session_history_limit、pprof_addr、max_task_tokens、max_tool_calls、tool_allowlist、otel_endpoint、otel_service_name、otel_sample_ratio）", path, lineNo, key)
 		}
 	}
 	if err := sc.Err(); err != nil {

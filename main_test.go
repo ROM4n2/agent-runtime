@@ -18,6 +18,19 @@ import (
 	"time"
 )
 
+// TestAuthConfigError 验证 fail-closed 启动策略：空密钥只有显式 -dev 才放行。
+func TestAuthConfigError(t *testing.T) {
+	if err := authConfigError("", false); err == nil {
+		t.Fatal("empty auth key without dev mode must be rejected")
+	}
+	if err := authConfigError("", true); err != nil {
+		t.Fatalf("dev mode should allow empty key: %v", err)
+	}
+	if err := authConfigError("k", false); err != nil {
+		t.Fatalf("configured key should pass: %v", err)
+	}
+}
+
 // TestNewServerHasTimeouts 校验 newServer 工厂返回的服务器配置：
 // 监听地址固定为 :8080，且三类超时均已设置为正值（避免慢客户端无限占用连接）。
 func TestNewServerHasTimeouts(t *testing.T) {

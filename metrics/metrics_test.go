@@ -43,6 +43,31 @@ func TestCounterMonotonic(t *testing.T) {
 	}
 }
 
+// TestGovernanceCountersExposed 验证治理拦截在指标端点可见（ADR-0022）：
+// 拦截若只写日志，运维无法证明规则在生效。
+func TestGovernanceCountersExposed(t *testing.T) {
+	beforeBudget := budgetExceeded.Load()
+	beforeDenied := toolDenied.Load()
+	IncBudgetExceeded()
+	IncToolDenied()
+
+	if budgetExceeded.Load() != beforeBudget+1 || toolDenied.Load() != beforeDenied+1 {
+		t.Fatalf("governance counters not incremented")
+	}
+
+	rec := httptest.NewRecorder()
+	Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := rec.Body.String()
+	for _, want := range []string{
+		"# TYPE agent_governance_budget_exceeded_total counter",
+		"# TYPE agent_governance_tool_denied_total counter",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("metrics body missing %q; got:\n%s", want, body)
+		}
+	}
+}
+
 // TestIncRecoveredCountsRecoveriesOnly 验证崩溃恢复只增加 recovered 计数：
 // 恢复的任务回到 pending 排队，其 running 由抢占时的 IncClaimed 计入。
 // （旧语义曾在此直接 +running，导致重启后 running 虚高。）
