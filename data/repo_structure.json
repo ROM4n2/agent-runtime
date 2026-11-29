@@ -14,7 +14,7 @@
   "require_test_for_src": 0,
   "max_dead_exports": -1,
   "_provenance": {
-    "measured_at_commit": "fa809be",
+    "measured_at_commit": "26d5b7c",
     "note": "Self-measured by --emit-baseline; allowed_* may only decrease (see --ratchet-guard)."
   }
 }
