@@ -1,0 +1,20 @@
+{
+  "allowed_cycle": 0,
+  "allowed_fanout": 0,
+  "allowed_func_len": 0,
+  "allowed_nest": 0,
+  "allowed_class": 0,
+  "allowed_stub": 0,
+  "max_fanout": 12,
+  "max_function_lines": 60,
+  "max_nesting": 4,
+  "max_methods": 20,
+  "max_cycle_length": 0,
+  "max_dup_lines": 0,
+  "require_test_for_src": 0,
+  "max_dead_exports": -1,
+  "_provenance": {
+    "measured_at_commit": "fa809be",
+    "note": "Self-measured by --emit-baseline; allowed_* may only decrease (see --ratchet-guard)."
+  }
+}

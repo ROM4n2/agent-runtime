@@ -50,3 +50,16 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
+
+      # 仓库治理门禁：与 pre-commit 同源的 0-token 检查（stdlib-only，无外部依赖）。
+      # 阈值与豁免见 data/*.json；ratchet 只允许单调下降。
+      - name: Hygiene gate (size/paths/conflicts/AST)
+        run: python3 scripts/check_repo_hygiene.py --all
+
+      - name: Structure gate (cycles/fanout/length/nesting/stubs)
+        run: python3 scripts/check_repo_structure.py --all
+
+      - name: Gate ratchet guards (no tolerance increase)
+        run: |
+          python3 scripts/check_repo_hygiene.py --ratchet-guard
+          python3 scripts/check_repo_structure.py --ratchet-guard

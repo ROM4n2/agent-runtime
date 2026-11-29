@@ -1,0 +1,7 @@
+{
+  "ratchet": {},
+  "_provenance": {
+    "measured_at_commit": "fa809be",
+    "note": "Self-measured by --emit-baseline; each CATEGORY|scope bucket may only decrease (see --ratchet-guard). Unlisted buckets allow zero findings."
+  }
+}
