@@ -30,6 +30,8 @@ func NewSQLStore(path string) (*SQLStore, error) {
 	if err != nil {
 		return nil, err
 	}
+	// SQLite 单写者：连接池限 1，确保 busy_timeout 对该库所有连接生效。
+	db.SetMaxOpenConns(1)
 	// WAL：读不阻塞写、崩溃恢复更稳；busy_timeout 让写冲突时短等而非立刻报错。
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		db.Close()
@@ -193,7 +195,7 @@ func (s *SQLStore) Update(id, status string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	res, err := s.db.Exec("UPDATE tasks SET status = ? WHERE id = ?", status, id)
+	res, err := s.db.Exec("UPDATE tasks SET status = ? WHERE id = ? AND status IN ('pending','running')", status, id)
 	if err != nil {
 		return err
 	}
@@ -216,8 +218,10 @@ func (s *SQLStore) Complete(ID, result string, err error) error {
 		e = err.Error()
 	}
 
+	// 终态只能从 pending/running 写入：已经 done/failed 的任务不能被另一个
+	// 实例（或重复调用）覆盖，避免 failed 被旧 worker 翻回 done。
 	res, execErr := s.db.Exec(
-		"UPDATE tasks SET status = ?, result = ?, error = ? WHERE id = ?",
+		"UPDATE tasks SET status = ?, result = ?, error = ? WHERE id = ? AND status IN ('pending','running')",
 		status, result, e, ID,
 	)
 	if execErr != nil {

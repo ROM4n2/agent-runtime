@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -35,10 +36,19 @@ type Handler struct {
 	// authKey 由 main 从 config 注入，不在 api 层读环境变量：
 	// 配置来源只有一个（main），测试才能直接注入不同密钥。
 	authKey string
+	// shutdown 由 main 在停机时关闭，用于让长连接 SSE 立即退出，
+	// 避免占满 http.Server.Shutdown 的预算。
+	shutdown     chan struct{}
+	shutdownOnce sync.Once
 }
 
 func NewHandler(s store.TaskStore, r TaskRunner, authKey string) *Handler {
-	return &Handler{store: s, runner: r, authKey: authKey}
+	return &Handler{store: s, runner: r, authKey: authKey, shutdown: make(chan struct{})}
+}
+
+// Shutdown 关闭所有活跃 SSE 流；可重复调用。
+func (h *Handler) Shutdown() {
+	h.shutdownOnce.Do(func() { close(h.shutdown) })
 }
 
 // Routes 返回已注册全部路由的 mux。
@@ -119,6 +129,11 @@ func (h *Handler) HandleRun(w http.ResponseWriter, r *http.Request) {
 		id = h.store.CreateInSession(req.Prompt, req.SessionID)
 	} else {
 		id = h.store.Create(req.Prompt)
+	}
+	if id == "" {
+		slog.Error("create task returned empty id", "session_id", req.SessionID)
+		http.Error(w, "failed to create task", http.StatusInternalServerError)
+		return
 	}
 	if err := h.runner.Enqueue(id); err != nil {
 		if delErr := h.store.Delete(id); delErr != nil {

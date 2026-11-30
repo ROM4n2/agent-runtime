@@ -364,28 +364,17 @@ func TestShutdown_DrainsQueuedTasks(t *testing.T) {
 	if t1.Status != store.StatusDone {
 		t.Errorf("task-1 status = %q, want %q", t1.Status, store.StatusDone)
 	}
-	// 队列中排队的任务 task-2 状态应被更新为 StatusFailed，错误为 "server shutdown"
+	// 队列中排队的 task-2 必须保持 pending：持久化 store 会在下次启动由
+	// RecoverTasks 重灌；把它标 failed 会让正常发版丢队列。
 	t2, err := s.Get(id2)
 	if err != nil {
 		t.Fatalf("get task-2: %v", err)
 	}
-	if t2.Status != store.StatusFailed {
-		t.Errorf("task-2 status = %q, want %q", t2.Status, store.StatusFailed)
+	if t2.Status != store.StatusPending {
+		t.Errorf("task-2 status = %q, want %q", t2.Status, store.StatusPending)
 	}
-	if t2.Error != "server shutdown" {
-		t.Errorf("task-2 error = %q, want %q", t2.Error, "server shutdown")
-	}
-
-	// 验证 store 中不再有残留的 pending 任务
-	for _, id := range []string{id1, id2} {
-		tk, err := s.Get(id)
-		if err != nil {
-			t.Errorf("get task %s: %v", id, err)
-			continue
-		}
-		if tk.Status == store.StatusPending {
-			t.Errorf("task %s remained in pending state", id)
-		}
+	if t2.Error != "" {
+		t.Errorf("task-2 error = %q, want empty", t2.Error)
 	}
 }
 

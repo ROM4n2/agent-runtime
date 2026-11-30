@@ -121,21 +121,31 @@ func CompactMessages(msgs []llm.Message, cfg CompactionConfig) []llm.Message {
 		keepCount = 0
 	}
 
-	noticeMsg := llm.Message{
-		Role:    "system",
-		Content: fmt.Sprintf("[系统提示：为避免上下文超限，更早的 %d 轮历史对话已自动折叠]", dropCount),
+	build := func(drop int) []llm.Message {
+		noticeMsg := llm.Message{
+			Role:    "system",
+			Content: fmt.Sprintf("[系统提示：为避免上下文超限，更早的 %d 轮历史对话已自动折叠]", drop),
+		}
+		// 预分配切片容量，避免动态扩容带来的二次内存拷贝
+		out := make([]llm.Message, 0, 1+1+len(middle)+len(msgs)-lastUserIdx)
+		if hasSys {
+			out = append(out, msgs[0])
+		}
+		out = append(out, noticeMsg)
+		for i := drop; i < totalTurns; i++ {
+			out = append(out, turns[i]...)
+		}
+		out = append(out, msgs[lastUserIdx:]...)
+		return out
 	}
 
-	// 预分配切片容量，避免动态扩容带来的二次内存拷贝
-	out := make([]llm.Message, 0, 1+1+len(middle)+len(msgs)-lastUserIdx)
-	if hasSys {
-		out = append(out, msgs[0])
+	// 折半只是起点，不是保证：若一次折半后仍超预算，继续丢弃更早轮次，
+	// 直到落入预算或中间轮次耗尽。尾轮与 System 永远保留；若仅尾轮就超预算，
+	// 返回最小集合由调用方/上游按错误处理，不能无限循环。
+	out := build(dropCount)
+	for EstimateTokens(out, cfg.EstimateTokenPerChar) > cfg.MaxContextTokens && dropCount < totalTurns {
+		dropCount++
+		out = build(dropCount)
 	}
-	out = append(out, noticeMsg)
-	for i := dropCount; i < totalTurns; i++ {
-		out = append(out, turns[i]...)
-	}
-	out = append(out, msgs[lastUserIdx:]...)
-
 	return out
 }

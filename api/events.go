@@ -128,6 +128,8 @@ func (h *Handler) streamEvents(w http.ResponseWriter, flusher http.Flusher, id s
 		select {
 		case <-ctx.Done():
 			return
+		case <-h.shutdown:
+			return
 
 		case evt, ok := <-events:
 			if !ok {

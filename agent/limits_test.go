@@ -9,6 +9,20 @@ import (
 	"testing"
 )
 
+// TestRun_TokenBudgetPreCheck 验证大 prompt 在发往上游之前就被拒绝，
+// 而不是先付费一次再报错。
+func TestRun_TokenBudgetPreCheck(t *testing.T) {
+	fc := &fakeChatter{turns: []*llm.AssistantTurn{{Content: "should not be called"}}}
+	_, err := RunWithOptions(context.Background(), fc, strings.Repeat("x", 100), tool.NewRegistry(), nil,
+		RunOptions{Limits: Limits{MaxTokens: 1}})
+	if !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("expected ErrBudgetExceeded, got %v", err)
+	}
+	if fc.i != 0 {
+		t.Fatalf("upstream must not be called, got %d calls", fc.i)
+	}
+}
+
 // TestRun_TokenBudgetExceeded 验证 token 预算在步进返回后生效：
 // 本轮调用已发生（软边界），但下一个模型步进绝不允许再发起。
 func TestRun_TokenBudgetExceeded(t *testing.T) {

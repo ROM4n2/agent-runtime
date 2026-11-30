@@ -644,6 +644,28 @@ func TestGrade_FallsBackToTrace(t *testing.T) {
 	}
 }
 
+// TestContainsAnswerNumericBoundary 验证数值答案不会被更长数字误命中：
+// "84" 不能命中 "840"，"2" 不能命中 "2024"。
+func TestContainsAnswerNumericBoundary(t *testing.T) {
+	cases := []struct {
+		name, answer, want string
+		ok                 bool
+	}{
+		{"exact", "结果是 84。", "84", true},
+		{"prefixed", "结果是 840。", "84", false},
+		{"suffixed", "编号 1284", "84", false},
+		{"year", "2024 年", "24", false},
+		{"time", "现在是 12:00", "2", false},
+		{"decimal", "价格 2.5", "2", true},
+		{"text", "答案包含 Asia/Shanghai", "Asia/Shanghai", true},
+	}
+	for _, c := range cases {
+		if got := containsAnswer(c.answer, c.want); got != c.ok {
+			t.Errorf("%s: containsAnswer(%q,%q)=%v want %v", c.name, c.answer, c.want, got, c.ok)
+		}
+	}
+}
+
 // truncateDetail512 镜像 agent.TraceBuffer.Append 的 detail 截断逻辑
 // （512 字节硬上限 + utf8.RuneStart 回退到字符边界）。
 func truncateDetail512(detail string) string {

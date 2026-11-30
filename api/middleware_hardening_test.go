@@ -5,7 +5,59 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"agent-runtime/store"
 )
+
+// TestClientIP_IgnoresXFFByDefault 锁定默认安全行为：未配置可信反代时，
+// 直连客户端伪造 X-Forwarded-For 不能改变限流身份。
+func TestClientIP_IgnoresXFFByDefault(t *testing.T) {
+	if err := SetTrustedProxies(""); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = SetTrustedProxies("") })
+
+	req := httptest.NewRequest(http.MethodGet, "/run", nil)
+	req.RemoteAddr = "203.0.113.9:4321"
+	req.Header.Set("X-Forwarded-For", "1.2.3.4")
+	if got := clientIP(req); got != "203.0.113.9" {
+		t.Fatalf("clientIP = %q, want RemoteAddr 203.0.113.9", got)
+	}
+}
+
+// TestClientIP_TrustsConfiguredProxy 验证只有显式配置的反代网段才采用 XFF。
+func TestClientIP_TrustsConfiguredProxy(t *testing.T) {
+	if err := SetTrustedProxies("10.0.0.0/8,127.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = SetTrustedProxies("") })
+
+	req := httptest.NewRequest(http.MethodGet, "/run", nil)
+	req.RemoteAddr = "10.1.2.3:4321"
+	req.Header.Set("X-Forwarded-For", "198.51.100.7, 10.0.0.1")
+	if got := clientIP(req); got != "198.51.100.7" {
+		t.Fatalf("clientIP = %q, want first XFF 198.51.100.7", got)
+	}
+}
+
+func TestSetTrustedProxies_RejectsInvalid(t *testing.T) {
+	if err := SetTrustedProxies("not-an-ip"); err == nil {
+		t.Fatal("invalid trusted proxy must fail")
+	}
+	t.Cleanup(func() { _ = SetTrustedProxies("") })
+}
+
+// TestHandlerShutdownIsIdempotent 验证停机广播可重复调用且不 panic。
+func TestHandlerShutdownIsIdempotent(t *testing.T) {
+	h := NewHandler(store.NewStore(), nil, "")
+	h.Shutdown()
+	h.Shutdown()
+	select {
+	case <-h.shutdown:
+	default:
+		t.Fatal("shutdown channel should be closed")
+	}
+}
 
 // TestAuth_RejectsWrongKey 锁定常量时间比较后的行为契约：
 // 正确密钥放行，错误/空密钥 401（比较实现换掉也不能改变对外语义）。

@@ -31,6 +31,9 @@ type Config struct {
 	SessionHistoryLimit int
 	// PprofAddr 非空则在独立端口暴露 /debug/pprof（ADR-0021 决策 4）；空 = 不启用。
 	PprofAddr string
+	// TrustedProxies 是允许提供 X-Forwarded-For 的反代 IP/CIDR 列表（逗号分隔）。
+	// 空 = 不信任任何代理头，限流按 RemoteAddr 计算。
+	TrustedProxies string
 	// 运行时治理（ADR-0022）：0 = 不限制；ToolAllowlist 为逗号分隔的工具名，
 	// 空 = 全部允许。保存原始串而非切片，保持 Config 可比较（测试按值断言）。
 	MaxTaskTokens int
@@ -205,6 +208,7 @@ func Load(path string) (Config, error) {
 		MaxContextTokens:    maxContextTokens,
 		SessionHistoryLimit: sessionHistoryLimit,
 		PprofAddr:           firstNonEmpty(os.Getenv("PPROF_ADDR"), fileCfg.PprofAddr),
+		TrustedProxies:      firstNonEmpty(os.Getenv("TRUSTED_PROXIES"), fileCfg.TrustedProxies),
 		MaxTaskTokens:       maxTaskTokens,
 		MaxToolCalls:        maxToolCalls,
 		ToolAllowlist:       firstNonEmpty(os.Getenv("TOOL_ALLOWLIST"), fileCfg.ToolAllowlist),
@@ -323,6 +327,8 @@ func loadFile(path string) (Config, error) {
 			cfg.SessionHistoryLimit = n
 		case "pprof_addr":
 			cfg.PprofAddr = value
+		case "trusted_proxies":
+			cfg.TrustedProxies = value
 		case "max_task_tokens":
 			n, err := strconv.Atoi(value)
 			if err != nil {

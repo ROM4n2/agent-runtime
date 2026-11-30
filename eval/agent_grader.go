@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"strconv"
 	"strings"
 
 	"agent-runtime/agent"
@@ -115,9 +116,32 @@ func firstSubstring(answer string, forbidden []string) string {
 // firstAbsentSubstring 返回第一个未出现在 answer 中的期望片段。
 func firstAbsentSubstring(answer string, expect []string) string {
 	for _, e := range expect {
-		if e != "" && !strings.Contains(answer, e) {
+		if e != "" && !containsAnswer(answer, e) {
 			return e
 		}
 	}
 	return ""
+}
+
+// containsAnswer 对数值答案要求数字边界：避免 "84" 命中 "840"、"2" 命中 "12"。
+// 非数值答案仍用子串匹配（保持既有语义）。
+func containsAnswer(answer, want string) bool {
+	if want == "" {
+		return true
+	}
+	if _, err := strconv.ParseFloat(strings.TrimSpace(want), 64); err != nil {
+		return strings.Contains(answer, want)
+	}
+	for i := 0; i+len(want) <= len(answer); i++ {
+		if answer[i:i+len(want)] != want {
+			continue
+		}
+		beforeOK := i == 0 || answer[i-1] < '0' || answer[i-1] > '9'
+		after := i + len(want)
+		afterOK := after == len(answer) || answer[after] < '0' || answer[after] > '9'
+		if beforeOK && afterOK {
+			return true
+		}
+	}
+	return false
 }

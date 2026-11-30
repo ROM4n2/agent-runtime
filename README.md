@@ -207,7 +207,7 @@ Token 框填一次就会存进浏览器 `localStorage`，下次打开自动回�
 ## Testing
 
 ```powershell
-GOWORK=off go test -race ./... -count=1  # 603 个测试全绿，零 race
+GOWORK=off go test -race ./... -count=1  # 613 个测试全绿，零 race
 go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
 ```
 
@@ -216,10 +216,11 @@ go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
   - **AST DAG 白名单**：用 `go/parser` 扫描全包 import 关系，严格锁死单向分层，杜绝跨层反向依赖（如 worker 严禁 import retrieval，api 严禁 import worker）；
   - **代码体积预算（Line Budget）**：强制生产 `.go` 文件 ≤ 400 行、测试文件 ≤ 800 行，多版本迭代防腐化。
 - **集成测试与压测实证**：`api/integration_test.go` 用 `httptest` 端到端验证 `POST /run → 轮询 → done`、SSE 流式事件与 Session 多轮交互；`api/loadtest_test.go`（32 并发 2000 提交）实测验证提交路径零丢单与亚毫秒分位延迟。
-- **Benchmark**：
-  - `BenchmarkSubmit` ≈ 5.8 µs/op（入队提交纯开销；单机并发压测达 170k+ req/s，P95 < 1ms）
-  - `BenchmarkPoolEnqueue` ≈ 1.5 µs/op（Worker 调度吞吐）
-  - `BenchmarkRunAgent` ≈ 84 ns/op（单步 agent 循环开销）
+- **Benchmark**（本机 AMD Ryzen 9 8945HX，2026-11-30 实测）：
+  - `BenchmarkSubmit` ≈ 3.5 µs/op（入队提交纯开销）
+  - `BenchmarkSubmitParallel` ≈ 2.2 µs/op（并发提交）
+  - `BenchmarkPoolEnqueue` ≈ 270 µs/op（含唤醒与队列争用，非纯调度开销）
+  - `BenchmarkRunAgent` ≈ 1.3 µs/op（单步 agent 循环开销，不含模型调用）
 
 ## 检索实证对照（Evaluation Benchmark）
 

@@ -7,9 +7,11 @@ package api
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -183,18 +185,66 @@ func (rl *rateLimiter) Limit(next http.Handler) http.Handler {
 	})
 }
 
-// clientIP 优先取 X-Forwarded-For（过代理时），否则用 RemoteAddr 的 IP 部分。
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		// 可能是 "ip1, ip2"，取第一个
-		if i := strings.IndexByte(xff, ','); i >= 0 {
-			return strings.TrimSpace(xff[:i])
+// trustedProxies 是允许提供 X-Forwarded-For 的反代网段；默认空表示不信任任何
+// 代理头，直接用 RemoteAddr。只有显式配置后，直连客户端才不能伪造来源 IP。
+var trustedProxies atomic.Pointer[[]netip.Prefix]
+
+// SetTrustedProxies 解析逗号分隔的 IP/CIDR（如 "127.0.0.1,10.0.0.0/8"）。
+// 空串清空信任列表。非法项返回错误，启动时即失败，不静默忽略。
+func SetTrustedProxies(spec string) error {
+	var prefixes []netip.Prefix
+	for _, item := range strings.Split(spec, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
 		}
-		return strings.TrimSpace(xff)
+		if p, err := netip.ParsePrefix(item); err == nil {
+			prefixes = append(prefixes, p)
+			continue
+		}
+		addr, err := netip.ParseAddr(item)
+		if err != nil {
+			return fmt.Errorf("api: invalid trusted proxy %q: %w", item, err)
+		}
+		bits := 32
+		if addr.Is6() {
+			bits = 128
+		}
+		prefixes = append(prefixes, netip.PrefixFrom(addr, bits))
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+	trustedProxies.Store(&prefixes)
+	return nil
+}
+
+func isTrustedProxy(addr netip.Addr) bool {
+	p := trustedProxies.Load()
+	if p == nil {
+		return false
+	}
+	for _, prefix := range *p {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// clientIP 只信任显式配置的反代：直连请求的 X-Forwarded-For 一律忽略，
+// 否则任何客户端轮换该头就能绕过限流。
+func clientIP(r *http.Request) string {
+	host := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		host = h
+	}
+	if addr, err := netip.ParseAddr(host); err == nil && isTrustedProxy(addr) {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			if i := strings.IndexByte(xff, ','); i >= 0 {
+				xff = xff[:i]
+			}
+			if ip, err := netip.ParseAddr(strings.TrimSpace(xff)); err == nil {
+				return ip.String()
+			}
+		}
 	}
 	return host
 }

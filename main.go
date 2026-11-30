@@ -205,10 +205,16 @@ func runWithArgs(args []string) int {
 	enqueueRecovered(ctx, p, pendingIDs)
 
 	h := api.NewHandler(s, p, conf.APIAuthKey)
+	if err := api.SetTrustedProxies(conf.TrustedProxies); err != nil {
+		slog.Error("invalid trusted proxies", slog.Any("error", err))
+		_ = p.Stop()
+		return 1
+	}
 	mux := h.Routes()
 
 	srv := newServer(obs.HTTPMiddleware(mux))
-	errCh := make(chan error, 1) // 缓冲 1，goroutine 送完就走，不会泄露
+	srv.RegisterOnShutdown(h.Shutdown) // 先让 SSE 退出，http.Server.Shutdown 才不会被长连接占满
+	errCh := make(chan error, 1)       // 缓冲 1，goroutine 送完就走，不会泄露
 
 	go func() {
 		err := srv.ListenAndServe()
@@ -269,6 +275,7 @@ func newServer(handler http.Handler) *http.Server {
 		Addr:              ":8080",
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}

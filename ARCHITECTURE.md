@@ -25,7 +25,7 @@
 | **内置工具** | `calculate`（自研递归下降 AST 算术求值，**不用 eval**，防代码注入）、`current_time`（IANA 时区）；P5 起增加 `search_docs`（混合检索即工具） |
 | **执行形态** | 被 Worker Pool 并发调度的**后端服务**智能体，而非交互式 CLI / 本地 Agent |
 | **对外契约** | 任务状态机 `pending → running → done/failed`；`POST /run` 提交、`GET /tasks/{id}` 轮询、`GET /tasks/{id}/events` SSE 流式 |
-| **生产级能力** | 用户主动取消（context 物理中断上游）、掉电崩溃恢复、SSE 原生 token 级打字机、多轮会话状态机、滑动窗口上下文压缩、上游限流指数退避与 Retry-After 尊重、Token 成本计量持久化、独立诊断端口（pprof） |
+| **服务端能力（单节点参考实现）** | 用户主动取消（context 物理中断上游）、掉电崩溃恢复、SSE 原生 token 级打字机、多轮会话状态机、滑动窗口上下文压缩、上游限流指数退避与 Retry-After 尊重、Token 成本计量持久化、独立诊断端口（pprof） |
 
 **最小可信定义**：多步工具调用循环即 agent 的实质（ADR-0008 双镜论证）——区别于"LLM 聊天的异步封装"，使 "agent" 名副其实。
 
@@ -90,14 +90,14 @@
 
 - **事务性持久队列（削峰）**：`store.TaskStore.ClaimNext` 用 SQLite WAL 下 CAS 原子抢占
   （`status='running' WHERE id=? AND status='pending'`）；`worker.Pool` 持有无缓冲通知信标
-  `wakeUp chan struct{}` 做 Push-Notify 唤醒；`max_queue_size`（默认 10,000）削峰填谷，消除突发 503 丢单。
+  `wakeUp chan struct{}` 做 Push-Notify 唤醒；`max_queue_size`（默认 10,000）把突发流量挡在队列层，超限仍快速返回 503（不承诺零丢单）。
 - **SSE 原生打字机流式**：`llm.Client.ChatWithToolsStream` 逐行解析上游 SSE 并组装分块工具参数；
   `agent.RunWithOptions` 引入 `OnDelta` 回调；`TraceBuffer` 支持 `AppendDelta` 与 `SubscribeEvents` 双轨广播；
   `api/events.go` 实时下发 `event: delta`，首字延迟（TTFT）降至数百毫秒。
 - **多轮会话状态机**：`store.SessionStore` 抽象（`sessions` / `session_messages` 表 + 复合索引）；
   `POST /run` 可绑定 `session_id`，打破单轮任务孤岛。
 - **纯算法滑动窗口压缩**：`agent.CompactMessages` 无堆逃逸 Token 估算，首尾强锚定（System 提示 + 最新一轮），
-  中间轮次按 User 边界折半截断并插入系统折叠注记，**零 LLM 调用开销**根除 Context Window 爆炸。
+  中间轮次按 User 边界逐步折叠并插入系统注记，循环到落入预算或中间轮次耗尽；**零 LLM 调用开销**缓解 Context Window 膨胀。
 - **可观测性与诊断**：`/metrics` 由 Prometheus 官方 Go 客户端暴露 `agent_tasks_*`、`agent_llm_*`、`agent_governance_*` 计数与 `agent_task_duration_seconds` 终态直方图（ADR-0025）；`tasks` 表持久化单任务 `prompt_tokens`/`completion_tokens`；可选 OTLP 链路追踪（ADR-0023）输出 `invoke_agent → chat → execute_tool` span 树，零内容采集；`/healthz` 存活探针；独立端口/mux 提供 `/debug/pprof/*` 性能分析；指标仅暴露聚合计数，不含任务内容或上游响应体。
 
 ---

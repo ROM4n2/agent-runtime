@@ -48,6 +48,7 @@ func Open(path string, opts Options) (*Index, error) {
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(1)
 	// 与 store/sql.go:27-52 同款的连接配置分持两连接（ADR-0017 决策 2 的显式设计）：
 	// WAL 让检索读与 store 写互不阻塞；busy_timeout 让写冲突短等而非立即报错。
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {

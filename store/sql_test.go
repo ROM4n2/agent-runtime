@@ -151,6 +151,28 @@ func TestSQLStore_UUIDv7IDs(t *testing.T) {
 	}
 }
 
+func TestSQLStore_TerminalStateGuard(t *testing.T) {
+	s := newSQLStore(t)
+	id := s.Create("guard")
+	if err := s.Complete(id, "done", nil); err != nil {
+		t.Fatalf("first Complete: %v", err)
+	}
+	// 已 done 的任务不能被第二次 Complete 或 Update 改写。
+	if err := s.Complete(id, "tampered", nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second Complete err = %v, want ErrNotFound", err)
+	}
+	if err := s.Update(id, StatusRunning); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Update after done err = %v, want ErrNotFound", err)
+	}
+	got, err := s.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != StatusDone || got.Result != "done" {
+		t.Fatalf("terminal state mutated: %+v", got)
+	}
+}
+
 func TestSQLStore_ClaimNext_FIFO(t *testing.T) {
 	ctx := context.Background()
 	s := newSQLStore(t)

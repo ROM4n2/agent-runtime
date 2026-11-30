@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+config.yaml
+config.local.yaml
+*.db
+*.db-wal
+*.db-shm
+*.out
+.dfs
+.worktrees
+CLAUDE.md.bak

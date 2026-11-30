@@ -78,8 +78,8 @@ type Limits struct {
 }
 ```
 
-- 执行点：`RunWithOptions` 在每步 LLM 返回后累计 usage；超过 `MaxTokens` 立即终止；每次工具调用前检查白名单与调用计数。
-- **Token 预算是软边界**：无法在调用前精确估算（无 tokenizer 依赖），因此超限只发生在「本次调用之后」，最坏多花一次调用的 token。这是有意的取舍，写在文档里而不是假装硬上限。
+- 执行点：`RunWithOptions` 在每次上游调用前用当前消息做保守准入估算（大 prompt 直接拒绝，不先付费一次）；每步返回后优先用 API 实测 usage 结算，usage 缺失时用本轮 prompt 估算兜底；工具调用前检查白名单与调用计数。
+- **Token 预算不是硬上限**：无 tokenizer 依赖时估算存在误差，准入可能偏保守、结算可能略超；但 usage 缺失不再让预算静默失效。取舍写在文档里而不是假装精确。
 - 终止错误可归因：`ErrBudgetExceeded`（`agent budget exceeded: tokens 1234/1000`）与 `ErrToolNotAllowed`（`agent tool not allowed: shell`）。`worker` 用 `errors.Is` 映射为粗粒度终态 `budget exceeded` / `tool not allowed`，并按 `slog` 记一条审计（task_id、tool、decision、used/limit），**不记录工具参数与返回内容**。
 - 白名单是安全边界而非建议：命中白名单外工具直接终止，不把错误喂回模型「自纠」——被注入的模型会换一个工具继续试。
 

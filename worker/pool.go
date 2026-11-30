@@ -145,19 +145,9 @@ func (p *Pool) Stop(ctxs ...context.Context) error {
 		<-done     // 等待 worker 收到 cancel 后退出
 	}
 
-	// 排空 store 中残留未消费的 pending 任务，标定明确终态，消除 pending 僵尸任务
-	for {
-		task, err := p.tasks.ClaimNext(context.Background())
-		if err != nil {
-			break
-		}
-		// 排空同样是一次抢占：与下方 IncFailed 成对，避免 running 负向漂移。
-		markClaimed()
-		metrics.IncFailed()
-		if err := p.tasks.Complete(task.ID, "", errors.New("server shutdown")); err != nil {
-			slog.Error("worker: complete drained task failed", "task_id", task.ID, "error", err)
-		}
-	}
+	// 停机不再把 pendding 排空为 failed：持久化存储里的排队任务必须留给
+	// 下次启动的 RecoverTasks 重灌；内存存储随进程退出，本来就无法恢复，
+	// 但也没必要在这里伪造终态。只有「已抢占」的任务会被取消/完成。
 	return waitErr
 }
 
@@ -205,6 +195,16 @@ func (p *Pool) process(id string) {
 	outcome := "failed"
 	// 端到端耗时按终态分标签；任何提前 return 保持 failed，只有成功路径改写 done。
 	defer func() { metrics.ObserveTaskDuration(outcome, time.Since(start).Seconds()) }()
+	// 工具/代码 panic 不能让整个进程崩掉：恢复后把任务标失败，running gauge 对称。
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("worker: recovered panic", "task_id", id, "panic", r)
+			metrics.IncFailed()
+			if err := p.tasks.Complete(id, "", errors.New("internal error")); err != nil {
+				slog.Error("worker: complete after panic failed", "task_id", id, "error", err)
+			}
+		}
+	}()
 	// 从 p.ctx 派生：继承停机广播，同时携带可归因的取消 cause。
 	// 在状态更新为 running 前先登记 inFlight 句柄，消除 TOCTOU 竞态。
 	parentCtx, cancelCause := context.WithCancelCause(p.ctx)
@@ -270,6 +270,7 @@ func (p *Pool) process(id string) {
 
 		metrics.IncFailed() // 终态：在飞数 -1，失败数 +1
 		dec := classifyTerminal(taskCtx, err)
+		outcome = terminalOutcome(taskCtx, dec)
 		if dec.Governance != "" {
 			recordGovernance(id, dec.Governance, err)
 		}
@@ -289,6 +290,21 @@ func (p *Pool) process(id string) {
 	if err := p.tasks.Complete(id, res, nil); err != nil {
 		slog.Error("worker: task complete failed", "task_id", id, "error", err)
 	}
+}
+
+// terminalOutcome 把终态决策映射成 metrics 的 status 标签。
+// 治理/取消/超时分开，避免 histogram 只有 done/failed 两态。
+func terminalOutcome(taskCtx context.Context, dec terminalDecision) string {
+	if dec.Governance != "" {
+		return "failed_" + dec.Governance
+	}
+	if errors.Is(taskCtx.Err(), context.Canceled) {
+		return "failed_canceled"
+	}
+	if errors.Is(taskCtx.Err(), context.DeadlineExceeded) {
+		return "failed_timeout"
+	}
+	return "failed"
 }
 
 // Enqueue 通知调度器有新任务可执行。

@@ -138,7 +138,8 @@ func (r Report) renderMarkdown() string {
 	// ③ 六指标（ADR-0018 决策 3 表）
 	b.WriteString("\n## 指标\n\n")
 	b.WriteString("| 指标 | 值 |\n| --- | --- |\n")
-	fmt.Fprintf(&b, "| 任务成功率（中位数 [P25, P75]） | %s [%s, %s] |\n",
+	fmt.Fprintf(&b, "| 任务 pass@1（单次成功率） | %s |\n", f2(aggFloatOr(m, keyPassAt1)))
+	fmt.Fprintf(&b, "| 任务成功率中位数 [P25, P75] | %s [%s, %s] |\n",
 		f2(aggFloatOr(m, keySuccessMedian)), f2(aggFloatOr(m, keySuccessP25)), f2(aggFloatOr(m, keySuccessP75)))
 	fmt.Fprintf(&b, "| 引用命中率（中位数 [P25, P75]） | %s [%s, %s] |\n",
 		f2(aggFloatOr(m, keySpanRecallMedian)), f2(aggFloatOr(m, keySpanRecallP25)), f2(aggFloatOr(m, keySpanRecallP75)))

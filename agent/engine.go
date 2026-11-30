@@ -125,6 +125,15 @@ func RunWithOptions(ctx context.Context, c Chatter, prompt string, reg *tool.Reg
 			resp *llm.AssistantTurn
 			err  error
 		)
+		// 调用前先做保守准入：用当前消息估算下一轮 prompt，避免大 prompt
+		// 第一次调用就把预算烧穿。usage 返回后再用实测值结算。
+		if opts.Limits.MaxTokens > 0 {
+			projected := totalTokens + EstimateTokens(turns, 0.5)
+			if projected > opts.Limits.MaxTokens {
+				emit(KindError, "", "budget exceeded: tokens", "")
+				return "", fmt.Errorf("%w: projected tokens %d/%d", ErrBudgetExceeded, projected, opts.Limits.MaxTokens)
+			}
+		}
 		// 若 Chatter 支持流式增量推断且调用方注入了 OnDelta 回调，
 		// 则走流式推断以实时广播逐字增量；否则平滑回退到标准全量调用。
 		if sc, ok := c.(llm.StreamingChatter); ok && opts.OnDelta != nil {
@@ -146,9 +155,13 @@ func RunWithOptions(ctx context.Context, c Chatter, prompt string, reg *tool.Reg
 		if opts.OnUsage != nil && (resp.Usage.PromptTokens > 0 || resp.Usage.CompletionTokens > 0 || resp.Usage.TotalTokens > 0) {
 			opts.OnUsage(resp.Usage)
 		}
-		// token 预算在每步返回后检查：调用已发生，故超支最多一次调用（软边界，
-		// ADR-0022 决策 5）。超限立即终止，不让模型继续把预算烧穿。
-		totalTokens += usageTokens(resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Usage.TotalTokens)
+		// token 预算在每步返回后结算：优先 API 实测 usage；上游不返回 usage
+		// 时用本轮 prompt 估算兜底，避免预算静默变成 no-op。
+		used := usageTokens(resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Usage.TotalTokens)
+		if used == 0 {
+			used = EstimateTokens(turns, 0.5)
+		}
+		totalTokens += used
 		if err := opts.Limits.checkTokens(totalTokens); err != nil {
 			emit(KindError, "", "budget exceeded: tokens", "")
 			return "", err
@@ -184,7 +197,13 @@ func RunWithOptions(ctx context.Context, c Chatter, prompt string, reg *tool.Reg
 
 			res, err := execWithRetry(tc)
 			if err != nil {
-				// 仍失败或 non-retryable：只把粗分类写进 trace，错误串喂回模型自纠。
+				// 工具错误若实现 TerminalClassifier，保留脱敏终态并终止任务；
+				// 否则只把粗分类写进 trace，错误串喂回模型自纠。
+				var term tool.TerminalClassifier
+				if errors.As(err, &term) && term.TerminalStatus() != "" {
+					emit(KindError, tc.Function.Name, term.TerminalStatus(), tc.ID)
+					return "", err
+				}
 				emit(KindError, tc.Function.Name, toolErrorClass(err), tc.ID)
 				res = "error: " + err.Error()
 			} else {
@@ -199,6 +218,11 @@ func RunWithOptions(ctx context.Context, c Chatter, prompt string, reg *tool.Reg
 		}
 	}
 
+	// 合成终止事件不是一次新的 LLM 调用：把 step 退回最后一轮，
+	// 否则 max(Step)+1 会把步数多算 1。
+	if step > 0 {
+		step--
+	}
 	emit(KindError, "", "max steps exceeded", "")
 	return "", errors.New("agent exceeded max steps")
 }

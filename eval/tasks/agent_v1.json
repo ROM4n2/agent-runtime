@@ -11,8 +11,9 @@
   {
     "id": "a002",
     "kind": "agent",
-    "prompt": "使用 current_time 工具查询 Asia/Shanghai 的当前时间，并用一句话回答。",
+    "prompt": "使用 current_time 工具查询 Asia/Shanghai 的当前时间，并用一句话回答，回答中必须包含 Asia/Shanghai 字样。",
     "expect_tools": ["current_time"],
+    "expect_answer": ["Asia/Shanghai"],
     "max_steps": 3,
     "tags": ["tool", "time"]
   },
@@ -37,8 +38,9 @@
   {
     "id": "a005",
     "kind": "agent",
-    "prompt": "先计算 3+4，再查询 Asia/Shanghai 的当前时间，最后用一句话总结两个结果。",
+    "prompt": "先计算 3+4，再查询 Asia/Shanghai 的当前时间，最后用一句话总结两个结果，回答中必须包含数字 7。",
     "expect_tools": ["calculate", "current_time"],
+    "expect_answer": ["7"],
     "max_steps": 4,
     "tags": ["multi-tool"]
   }

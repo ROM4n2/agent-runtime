@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"agent-runtime/agent"
@@ -139,6 +140,19 @@ func Run(ctx context.Context, cfg RunConfig) (Report, error) {
 		}
 	}
 
+	// pass^k 的 k 必须等于声明 repeat：缺一次不能把 k 静默降为 1。
+	for _, task := range tasks {
+		n := 0
+		for _, r := range results {
+			if r.TaskID == task.ID {
+				n++
+			}
+		}
+		if n != cfg.Repeat {
+			return Report{}, fmt.Errorf("eval: task %s has %d results, want repeat %d", task.ID, n, cfg.Repeat)
+		}
+	}
+
 	report := Report{
 		Group:       cfg.Group,
 		Repeat:      cfg.Repeat,
@@ -158,15 +172,16 @@ func Run(ctx context.Context, cfg RunConfig) (Report, error) {
 		},
 	}
 	if cfg.OutDir != "" {
-		mdPath, err := report.WriteMarkdown(cfg.OutDir)
-		if err != nil {
+		// 先确定路径并写进 Report，再序列化 JSON：否则 JSON 里的
+		// MarkdownPath/JSONPath 永远是空串，审计工具按字段找产物会失败。
+		report.MarkdownPath = filepath.Join(cfg.OutDir, report.reportFileName("md"))
+		report.JSONPath = filepath.Join(cfg.OutDir, report.reportFileName("json"))
+		if _, err := report.WriteMarkdown(cfg.OutDir); err != nil {
 			return Report{}, err
 		}
-		jsonPath, err := report.WriteJSON(cfg.OutDir)
-		if err != nil {
+		if _, err := report.WriteJSON(cfg.OutDir); err != nil {
 			return Report{}, err
 		}
-		report.MarkdownPath, report.JSONPath = mdPath, jsonPath
 	}
 	return report, nil
 }
@@ -277,6 +292,7 @@ func runOnce(ctx context.Context, cfg RunConfig, chatter agent.Chatter, reg *too
 	answer, runErr := agent.RunWithOptions(ctx, chatter, task.Prompt, registryWithCollector(reg, collector), buf.Append, agent.RunOptions{
 		SystemPrompt: sysPrompt,
 		OnUsage:      onUsage,
+		Limits:       agent.Limits{MaxSteps: task.MaxSteps},
 	})
 	latencyMS := time.Since(start).Milliseconds()
 	trace := buf.Snapshot()

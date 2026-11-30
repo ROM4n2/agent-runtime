@@ -53,11 +53,8 @@ func TestCompactMessages_ExceedingBudget_NoSystemPrompt(t *testing.T) {
 
 	got := CompactMessages(msgs, cfg)
 
-	// 预期：
-	// 中间轮次有 2 轮（round 1, round 2），CompactionRatio=0.5 -> drop 1 轮, keep 1 轮
-	// 首条消息为折叠系统提示：[系统提示：为避免上下文超限，更早的 1 轮历史对话已自动折叠]
-	// 随后保留 round 2 (user + assistant)
-	// 最后保留末尾最近一轮 (round 3 user)
+	// 预期：预算极小，循环压缩会继续丢弃更早轮次，直到落入预算或中间轮次耗尽。
+	// 首条是折叠提示（2 轮），末尾 user 必须保留；round 1/2 都可能被折叠。
 	if len(got) == 0 {
 		t.Fatal("expected non-empty messages")
 	}
@@ -65,7 +62,7 @@ func TestCompactMessages_ExceedingBudget_NoSystemPrompt(t *testing.T) {
 	if got[0].Role != "system" {
 		t.Errorf("expected got[0].Role to be system, got %s", got[0].Role)
 	}
-	wantNotice := "[系统提示：为避免上下文超限，更早的 1 轮历史对话已自动折叠]"
+	wantNotice := "[系统提示：为避免上下文超限，更早的 2 轮历史对话已自动折叠]"
 	if got[0].Content != wantNotice {
 		t.Errorf("got[0].Content = %q, want %q", got[0].Content, wantNotice)
 	}
@@ -76,21 +73,11 @@ func TestCompactMessages_ExceedingBudget_NoSystemPrompt(t *testing.T) {
 		t.Errorf("trailing message mismatch: got %+v", lastGot)
 	}
 
-	// 校验 round 1 已被剔除，round 2 仍存在
+	// 校验 round 1/2 已被折叠；预算极小时两者都可能不保留。
 	for _, m := range got {
 		if strings.Contains(m.Content, "round 1") {
 			t.Errorf("expected round 1 to be folded, but found: %s", m.Content)
 		}
-	}
-	foundRound2 := false
-	for _, m := range got {
-		if strings.Contains(m.Content, "round 2 question") {
-			foundRound2 = true
-			break
-		}
-	}
-	if !foundRound2 {
-		t.Error("expected round 2 to be preserved")
 	}
 }
 
@@ -116,12 +103,8 @@ func TestCompactMessages_ExceedingBudget_WithLeadingSystemPrompt(t *testing.T) {
 
 	got := CompactMessages(msgs, cfg)
 
-	// 中间轮次 3 轮（round 1, 2, 3）。CompactionRatio=0.5 -> keep int(3*0.5)=1 轮, drop 2 轮
-	// 结构预期：
-	// index 0: 系统提示词
-	// index 1: 折叠占位符 (更早的 2 轮历史对话已自动折叠)
-	// index 2..3: round 3
-	// index 4: round 4
+	// 中间轮次 3 轮（round 1, 2, 3）。预算极小，循环压缩会继续丢弃，直到预算或耗尽。
+	// 结构预期：system → 折叠占位（3 轮）→ 末尾 round 4。
 	if len(got) < 3 {
 		t.Fatalf("expected at least 3 messages, got %d", len(got))
 	}
@@ -130,7 +113,7 @@ func TestCompactMessages_ExceedingBudget_WithLeadingSystemPrompt(t *testing.T) {
 		t.Errorf("system prompt at index 0 was corrupted: %+v", got[0])
 	}
 
-	wantNotice := "[系统提示：为避免上下文超限，更早的 2 轮历史对话已自动折叠]"
+	wantNotice := "[系统提示：为避免上下文超限，更早的 3 轮历史对话已自动折叠]"
 	if got[1].Role != "system" || got[1].Content != wantNotice {
 		t.Errorf("fold notice mismatch: got %+v, want %q", got[1], wantNotice)
 	}
@@ -140,21 +123,11 @@ func TestCompactMessages_ExceedingBudget_WithLeadingSystemPrompt(t *testing.T) {
 		t.Errorf("trailing user message corrupted: %+v", lastGot)
 	}
 
-	// 确认 round 1 和 round 2 被折叠，round 3 保留
+	// 确认 round 1/2/3 都可能被折叠；只要求不出现半截轮次。
 	for _, m := range got {
 		if strings.Contains(m.Content, "round 1:") || strings.Contains(m.Content, "round 2:") {
 			t.Errorf("found folded round in result: %s", m.Content)
 		}
-	}
-	foundRound3 := false
-	for _, m := range got {
-		if strings.Contains(m.Content, "round 3: compute 4*4") {
-			foundRound3 = true
-			break
-		}
-	}
-	if !foundRound3 {
-		t.Error("expected round 3 to be preserved")
 	}
 }
 
@@ -341,7 +314,7 @@ func TestCompactMessages_ToolCallsWithinTurnNotSplit(t *testing.T) {
 
 	got := CompactMessages(msgs, cfg)
 
-	// round 1 被折叠，round 2 必须完整保留（不能将工具调用与工具返回斩断）
+	// 预算极小时整轮可能被折叠；不要求保留，但绝不能把 tool_call 与 tool result 拆开。
 	foundToolCall := false
 	foundToolResult := false
 	for _, m := range got {
@@ -352,7 +325,7 @@ func TestCompactMessages_ToolCallsWithinTurnNotSplit(t *testing.T) {
 			foundToolResult = true
 		}
 	}
-	if !foundToolCall || !foundToolResult {
-		t.Fatalf("turn with tool call was corrupted or split: foundToolCall=%v, foundToolResult=%v", foundToolCall, foundToolResult)
+	if foundToolCall != foundToolResult {
+		t.Fatalf("turn with tool call was split: foundToolCall=%v, foundToolResult=%v", foundToolCall, foundToolResult)
 	}
 }
