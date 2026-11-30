@@ -81,26 +81,26 @@ go run .
 ```yaml
 deepseek_api_key: "sk-你的key"
 api_auth_key: "你的服务端密钥"
-model: "deepseek-chat"   # 可选：默认 deepseek-chat，环境变量 MODEL 优先级更高
-db_path: ""   # 可选：填 SQLite 文件路径（如 agent-runtime.db）即启用持久化，留空用内存存储
-task_timeout_seconds: 30   # 可选：单次任务 LLM 调用超时（正整数，0=默认 30s）
-max_queue_size: 10000   # 可选：最大允许排队积压的任务数（超出返回 503），默认 10000
-worker_concurrency: 3   # 可选：后台并发 Worker 数量（正整数，默认 3），环境变量 WORKER_CONCURRENCY 优先级更高
+model: "deepseek-flash" # 可选：默认 deepseek-flash，环境变量 MODEL 优先级更高
+db_path: "" # 可选：填 SQLite 文件路径（如 agent-runtime.db）即启用持久化，留空用内存存储
+task_timeout_seconds: 30 # 可选：单次任务 LLM 调用超时（正整数，0=默认 30s）
+max_queue_size: 10000 # 可选：最大允许排队积压的任务数（超出返回 503），默认 10000
+worker_concurrency: 3 # 可选：后台并发 Worker 数量（正整数，默认 3），环境变量 WORKER_CONCURRENCY 优先级更高
 max_context_tokens: 16000 # 可选：会话多轮对话上下文 Token 预算上限（正整数，默认 16000），环境变量 MAX_CONTEXT_TOKENS 优先级更高
 session_history_limit: 100 # 可选：组装会话历史时拉取的最大消息条数（正整数，默认 100），环境变量 SESSION_HISTORY_LIMIT 优先级更高
-pprof_addr: ""   # 可选：非空则在独立端口暴露 /debug/pprof（如 127.0.0.1:6060）；空 = 关闭，环境变量 PPROF_ADDR 优先级更高
-max_task_tokens: 0   # 可选：单任务 token 上限（0=不限，ADR-0022）；环境变量 MAX_TASK_TOKENS
-max_tool_calls: 0    # 可选：单任务工具调用上限（0=不限）；环境变量 MAX_TOOL_CALLS
-tool_allowlist: ""   # 可选：逗号分隔工具白名单（空=全部允许）；环境变量 TOOL_ALLOWLIST
-otel_endpoint: ""    # 可选：OTLP/HTTP 端点（如 http://127.0.0.1:4318）；空=关闭追踪，ADR-0023
+pprof_addr: "" # 可选：非空则在独立端口暴露 /debug/pprof（如 127.0.0.1:6060）；空 = 关闭，环境变量 PPROF_ADDR 优先级更高
+max_task_tokens: 0 # 可选：单任务 token 上限（0=不限，ADR-0022）；环境变量 MAX_TASK_TOKENS
+max_tool_calls: 0 # 可选：单任务工具调用上限（0=不限）；环境变量 MAX_TOOL_CALLS
+tool_allowlist: "" # 可选：逗号分隔工具白名单（空=全部允许）；环境变量 TOOL_ALLOWLIST
+otel_endpoint: "" # 可选：OTLP/HTTP 端点（如 http://127.0.0.1:4318）；空=关闭追踪，ADR-0023
 otel_service_name: "agent-runtime" # 可选：trace 的 service.name
-otel_sample_ratio: 1.0             # 可选：[0,1] 根 span 采样率；生产建议 0.1
+otel_sample_ratio: 1.0 # 可选：[0,1] 根 span 采样率；生产建议 0.1
 # embed_* 四项为检索功能的向量通道配置（ADR-0017），全部留空 = 纯词法检索（lexical）
 # 本地 Ollama 等免密向量引擎无需鉴权时，embed_api_key 可以留空
-embed_base_url: "http://localhost:11434/v1"   # OpenAI 兼容 embeddings 端点
-embed_api_key: ""                             # 远端引擎需鉴权时填写，本地 Ollama 留空
+embed_base_url: "http://localhost:11434/v1" # OpenAI 兼容 embeddings 端点
+embed_api_key: "" # 远端引擎需鉴权时填写，本地 Ollama 留空
 embed_model: "nomic-embed-text:latest"
-embed_dim: 768                               # 向量维度，0=不建向量索引
+embed_dim: 768 # 向量维度，0=不建向量索引
 ```
 
 没有配置文件也没设环境变量时，服务会打印错误并以退出码 1 退出。
@@ -154,17 +154,17 @@ Invoke-RestMethod -Uri http://localhost:8080/metrics
 
 ## API
 
-| Method | Path | 说明 | Request Body | Response |
-|--------|------|------|-------------|----------|
-| POST | `/run` | 提交任务（支持可选绑定会话） | `{"prompt":"...","session_id":"..."}` | `202 {"task_id":"1","session_id":"..."}` |
-| GET | `/tasks/{id}` | 查询状态（轮询） | - | `{"id":"1","status":"done","prompt":"...","result":"...","error":"","prompt_tokens":11,"completion_tokens":5}` |
-| POST | `/tasks/{id}/cancel` | 主动取消在飞任务 | `{"reason":"user_aborted"}`（可选） | `202 {"id":"1","status":"canceling"}`；任务不在飞返回 `409` |
-| GET | `/tasks/{id}/events` | SSE 实时流式推送 | - | `text/event-stream`：`event: delta` (打字机增量) / `event: step` / `event: done` |
-| GET | `/sessions/{id}` | 获取会话元数据 | - | `200 {"id":"sess_1","created_at":"...","updated_at":"..."}` |
-| GET | `/sessions/{id}/messages` | 获取会话多轮历史 | `?limit=N`（可选，默认 100） | `200 [{"id":1,"role":"user","content":"..."},...]` |
-| GET | `/healthz` | 存活探针 | - | `200 ok`（纯文本） |
-| GET | `/metrics` | Prometheus 指标 | - | `agent_tasks_*` / `agent_llm_*` 文本格式 |
-| GET | `/` | 单页 Demo | - | `text/html` 页面 |
+| Method | Path                      | 说明                         | Request Body                          | Response                                                                                                       |
+| ------ | ------------------------- | ---------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| POST   | `/run`                    | 提交任务（支持可选绑定会话） | `{"prompt":"...","session_id":"..."}` | `202 {"task_id":"1","session_id":"..."}`                                                                       |
+| GET    | `/tasks/{id}`             | 查询状态（轮询）             | -                                     | `{"id":"1","status":"done","prompt":"...","result":"...","error":"","prompt_tokens":11,"completion_tokens":5}` |
+| POST   | `/tasks/{id}/cancel`      | 主动取消在飞任务             | `{"reason":"user_aborted"}`（可选）   | `202 {"id":"1","status":"canceling"}`；任务不在飞返回 `409`                                                    |
+| GET    | `/tasks/{id}/events`      | SSE 实时流式推送             | -                                     | `text/event-stream`：`event: delta` (打字机增量) / `event: step` / `event: done`                               |
+| GET    | `/sessions/{id}`          | 获取会话元数据               | -                                     | `200 {"id":"sess_1","created_at":"...","updated_at":"..."}`                                                    |
+| GET    | `/sessions/{id}/messages` | 获取会话多轮历史             | `?limit=N`（可选，默认 100）          | `200 [{"id":1,"role":"user","content":"..."},...]`                                                             |
+| GET    | `/healthz`                | 存活探针                     | -                                     | `200 ok`（纯文本）                                                                                             |
+| GET    | `/metrics`                | Prometheus 指标              | -                                     | `agent_tasks_*` / `agent_llm_*` 文本格式                                                                       |
+| GET    | `/`                       | 单页 Demo                    | -                                     | `text/html` 页面                                                                                               |
 
 Status 取值：`pending` → `running` → `done` / `failed`
 
@@ -174,18 +174,18 @@ Status 取值：`pending` → `running` → `done` / `failed`
 
 `GET /metrics` 由 Prometheus 官方 Go 客户端（`client_golang`，ADR-0025）暴露：任务生命周期、上游重试/Token 成本、运行期治理拦截计数（`agent_governance_budget_exceeded_total` / `agent_governance_tool_denied_total`），以及按终态分标签的 `agent_task_duration_seconds` 直方图。可观测性另有可选的 OTLP 链路追踪（ADR-0023）：设置 `otel_endpoint` 后输出 `invoke_agent → chat → execute_tool` span 树，零内容采集。
 
-| 指标 | 类型 | 含义 |
-|------|------|------|
-| `agent_tasks_submitted` | counter | 累计提交任务数 |
-| `agent_tasks_running` | gauge | 当前在飞任务数（**抢占 +1，终态 -1**；上限为 `worker_concurrency`） |
-| `agent_tasks_pending` | gauge | 当前排队积压数（scrape 时实时读存储；未装配数据源时不输出） |
-| `agent_tasks_done` | counter | 累计成功完成数 |
-| `agent_tasks_failed` | counter | 累计失败数 |
-| `agent_tasks_recovered` | counter | 崩溃恢复重灌的 pending 任务数（回到 pending 排队，不计入 running） |
-| `agent_llm_retries_total` | counter | 累计上游 LLM 限流/5xx 重试次数（衡量上游稳定性） |
-| `agent_llm_prompt_tokens_total` | counter | 累计消耗的 Prompt Token 数 |
-| `agent_llm_completion_tokens_total` | counter | 累计消耗的 Completion Token 数 |
-| `agent_task_duration_seconds` | histogram | 任务端到端耗时，`status` 标签区分 `done`/`failed` |
+| 指标                                | 类型      | 含义                                                                |
+| ----------------------------------- | --------- | ------------------------------------------------------------------- |
+| `agent_tasks_submitted`             | counter   | 累计提交任务数                                                      |
+| `agent_tasks_running`               | gauge     | 当前在飞任务数（**抢占 +1，终态 -1**；上限为 `worker_concurrency`） |
+| `agent_tasks_pending`               | gauge     | 当前排队积压数（scrape 时实时读存储；未装配数据源时不输出）         |
+| `agent_tasks_done`                  | counter   | 累计成功完成数                                                      |
+| `agent_tasks_failed`                | counter   | 累计失败数                                                          |
+| `agent_tasks_recovered`             | counter   | 崩溃恢复重灌的 pending 任务数（回到 pending 排队，不计入 running）  |
+| `agent_llm_retries_total`           | counter   | 累计上游 LLM 限流/5xx 重试次数（衡量上游稳定性）                    |
+| `agent_llm_prompt_tokens_total`     | counter   | 累计消耗的 Prompt Token 数                                          |
+| `agent_llm_completion_tokens_total` | counter   | 累计消耗的 Completion Token 数                                      |
+| `agent_task_duration_seconds`       | histogram | 任务端到端耗时，`status` 标签区分 `done`/`failed`                   |
 
 不变式：`submitted - done - failed = running + pending`。`running` 恒 `<= worker_concurrency`；
 若 `running` 接近并发上限而 `pending` 持续增长，说明消费者不足而非上游卡死。
@@ -225,11 +225,11 @@ go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
 
 依据 ADR-0018 成对受控设计，使用 30 题独立评测集（包含语料内直答 `in-corpus`、跨文档综合 `cross-chunk` 与语料外拒答 `out-of-corpus`）在 DeepSeek-V3 与 本地 Ollama `nomic-embed-text:latest`（768 维）下执行 N=3 重复实跑（每组 90 轮）：
 
-| 对照组别 | 召回通道 | 任务成功率 (中位数 [P25, P75]) | 引用命中率 (中位数) | 平均步数 | P50 延迟 (ms) | 真实 Token 成本 (p+c) |
-|---|---|---|---|---|---|---|
-| **Baseline** | 无检索（仅计算/时间） | 0.00 [0.00, 0.00] (0/90) | 0.00 | 2.00 | 4551.5 | 0 + 0 (not-wired) |
-| **Lexical** | FTS5 trigram BM25 | 1.00 [0.00, 1.00] (61/90) | 1.00 | 12.72 | 6412.5 | 1042K + 72K (llm-usage) |
-| **Hybrid** | FTS5 + vec0 (768维) + RRF | **1.00 [0.25, 1.00] (67/90)** | 1.00 | **11.84** | 6601.0 | **987K + 71K (-55K tokens)** |
+| 对照组别     | 召回通道                  | 任务成功率 (中位数 [P25, P75]) | 引用命中率 (中位数) | 平均步数  | P50 延迟 (ms) | 真实 Token 成本 (p+c)        |
+| ------------ | ------------------------- | ------------------------------ | ------------------- | --------- | ------------- | ---------------------------- |
+| **Baseline** | 无检索（仅计算/时间）     | 0.00 [0.00, 0.00] (0/90)       | 0.00                | 2.00      | 4551.5        | 0 + 0 (not-wired)            |
+| **Lexical**  | FTS5 trigram BM25         | 1.00 [0.00, 1.00] (61/90)      | 1.00                | 12.72     | 6412.5        | 1042K + 72K (llm-usage)      |
+| **Hybrid**   | FTS5 + vec0 (768维) + RRF | **1.00 [0.25, 1.00] (67/90)**  | 1.00                | **11.84** | 6601.0        | **987K + 71K (-55K tokens)** |
 
 > **实证结论**：混合检索使成功率绝对值提升 6.66%（P25 跃升至 0.25），跨文档综合题（如取消与重试联动、并发池与状态机解耦）成功率由 33.3% 跃升至 100%；同时因语义命中更精准，Agent 平均认知步数减少 0.88 步，单轮评测节省 54,608 个 Prompt Context Tokens，端到端延迟仅微增 188ms。
 

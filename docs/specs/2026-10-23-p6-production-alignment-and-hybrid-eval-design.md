@@ -1,8 +1,8 @@
 # Design Specification: P6 Production Alignment, Structural Governance & Hybrid Retrieval Evaluation
 
-**Date**: 2026-10-23  
-**Status**: DRAFT  
-**Author**: Maintainer & Hermes Agent  
+**Date**: 2026-10-23
+**Status**: DRAFT
+**Author**: Maintainer & Hermes Agent
 **Target Path**: `docs/specs/2026-10-23-p6-production-alignment-and-hybrid-eval-design.md`
 
 ---
@@ -69,7 +69,7 @@
      - `llm.Config` 新增可选字段 `Temperature *float64` 与 `Seed *int64`，`ChatWithTools` 请求体按需序列化 `"temperature,omitempty"` 与 `"seed,omitempty"`。
      - `llm` 包新增 `type Usage struct { PromptTokens int `json:"prompt_tokens"`; CompletionTokens int `json:"completion_tokens"` }`，`AssistantTurn` 增加 `Usage Usage` 字段，`ChatWithTools` 解析响应顶层 `usage` 对象并回填。
 2. **`config.Config` 模型名可配化**：
-   - `config.Config` 新增 `Model string`（键名 `model` / 环境变量 `MODEL`，默认值 `"deepseek-chat"`，兼容覆盖）。
+   - `config.Config` 新增 `Model string`（键名 `model` / 环境变量 `MODEL`，默认值 `"deepseek-flash"`，兼容覆盖）。
 3. **版本化 System Prompt 注入（`prompts/` 包）**：
    - 新增轻量包 `prompts/`（`prompts/prompts.go` + `go:embed *.md`），零内部依赖：
      - `eval-template-v1.md`：空系统提示词（保持历史 v1 基线可复现对账）；
@@ -124,6 +124,7 @@
 ---
 
 ## Self-Review Checklist
+
 - [x] Zero "TODO" or "TBD" placeholders.
 - [x] No ambiguous assumptions or hidden scope creep.
 - [x] The Ladder of Reuse checked: preferred stdlib (`go/parser`, `embed`) or existing modules (`agent/tool`) where applicable.

@@ -464,8 +464,8 @@ func TestRecoverAndEnqueue_PendingTasks(t *testing.T) {
 }
 
 func TestDefaultModel(t *testing.T) {
-	if got := defaultModel(""); got != "deepseek-chat" {
-		t.Errorf("defaultModel(\"\") = %q, want \"deepseek-chat\"", got)
+	if got := defaultModel(""); got != "deepseek-flash" {
+		t.Errorf("defaultModel(\"\") = %q, want \"deepseek-flash\"", got)
 	}
 	if got := defaultModel("custom-model"); got != "custom-model" {
 		t.Errorf("defaultModel(\"custom-model\") = %q, want \"custom-model\"", got)

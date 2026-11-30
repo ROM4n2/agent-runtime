@@ -23,7 +23,7 @@ type Config struct {
 	EmbedAPIKey       string
 	EmbedModel        string
 	EmbedDim          int    // 0 = 不建 vec0 表；>0 才启用混合召回；负值启动失败
-	Model             string // LLM 模型名称，默认空串由装配层兜底 "deepseek-chat"
+	Model             string // LLM 模型名称，默认空串由装配层兜底 "deepseek-flash"
 	MaxQueueSize      int    // 最大允许积压的任务数，超出回 503，默认 10000
 	WorkerConcurrency int    // 默认 3；并发执行任务的 Worker 数量
 	MaxContextTokens  int    // 默认 16000；多轮对话会话上下文安全 Token 预算

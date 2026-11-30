@@ -276,14 +276,14 @@ func TestLoad_UnknownKeyErrorListsAllKeys(t *testing.T) {
 
 func TestLoad_ModelParsedFromFile(t *testing.T) {
 	isolateEnv(t)
-	p := writeCfg(t, "model: deepseek-chat\n")
+	p := writeCfg(t, "model: deepseek-flash\n")
 
 	cfg, err := Load(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Model != "deepseek-chat" {
-		t.Errorf("Model = %q, want deepseek-chat", cfg.Model)
+	if cfg.Model != "deepseek-flash" {
+		t.Errorf("Model = %q, want deepseek-flash", cfg.Model)
 	}
 }
 

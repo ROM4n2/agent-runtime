@@ -6,8 +6,8 @@
 deepseek_api_key: "sk-你的key"
 api_auth_key: "你的服务端密钥"
 
-# 可选：LLM 模型名称，默认空由服务装配层缺省为 deepseek-chat。环境变量 MODEL 优先级更高。
-model: "deepseek-chat"
+# 可选：LLM 模型名称，默认空由服务装配层缺省为 deepseek-flash。环境变量 MODEL 优先级更高。
+model: "deepseek-flash"
 
 # 可选：SQLite 持久化文件路径。留空则用内存存储（重启丢任务）。
 # 例如：db_path: "agent-api.db"

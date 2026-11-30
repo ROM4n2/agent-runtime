@@ -91,12 +91,12 @@ func evalCorpusDir(corpusDir string, explicit bool) string {
 	return corpusDir
 }
 
-// defaultModel 返回配置指定的模型名；为空时兜底 "deepseek-chat"。
+// defaultModel 返回配置指定的模型名；为空时兜底 "deepseek-flash"。
 func defaultModel(confModel string) string {
 	if confModel != "" {
 		return confModel
 	}
-	return "deepseek-chat"
+	return "deepseek-flash"
 }
 
 // indexPath 返回检索索引库路径：与 store 共享 conf.DbPath 文件；

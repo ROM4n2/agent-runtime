@@ -8584,7 +8584,7 @@
   "Env": {
     "Group": "lexical",
     "Seed": 0,
-    "Model": "deepseek-chat",
+    "Model": "deepseek-flash",
     "TemplateVersion": "eval-template-v2",
     "CorpusDir": ".",
     "Repeat": 3,

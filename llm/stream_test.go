@@ -45,7 +45,7 @@ func TestChatWithToolsStream_TextStreaming(t *testing.T) {
 	c := NewClient(Config{
 		APIKey:  "test-api-key",
 		BaseURL: srv.URL,
-		Model:   "deepseek-chat",
+		Model:   "deepseek-flash",
 	})
 
 	var deltas []string
@@ -97,7 +97,7 @@ func TestChatWithToolsStream_ToolCallsAssembly(t *testing.T) {
 	c := NewClient(Config{
 		APIKey:  "test-api-key",
 		BaseURL: srv.URL,
-		Model:   "deepseek-chat",
+		Model:   "deepseek-flash",
 	})
 
 	turn, err := c.ChatWithToolsStream(context.Background(), []Message{{Role: "user", Content: "calc 1+2"}}, nil, nil)
@@ -134,7 +134,7 @@ func TestChatWithToolsStream_APIError(t *testing.T) {
 	c := NewClient(Config{
 		APIKey:  "bad-key",
 		BaseURL: srv.URL,
-		Model:   "deepseek-chat",
+		Model:   "deepseek-flash",
 	})
 
 	turn, err := c.ChatWithToolsStream(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil, nil)
@@ -165,7 +165,7 @@ func TestChatWithToolsStream_EmptyStream(t *testing.T) {
 	c := NewClient(Config{
 		APIKey:  "test-api-key",
 		BaseURL: srv.URL,
-		Model:   "deepseek-chat",
+		Model:   "deepseek-flash",
 	})
 
 	turn, err := c.ChatWithToolsStream(context.Background(), []Message{{Role: "user", Content: "Hi"}}, nil, nil)
@@ -198,7 +198,7 @@ func TestChatWithToolsStream_MultipleToolCallsSorted(t *testing.T) {
 	c := NewClient(Config{
 		APIKey:  "test-api-key",
 		BaseURL: srv.URL,
-		Model:   "deepseek-chat",
+		Model:   "deepseek-flash",
 	})
 
 	turn, err := c.ChatWithToolsStream(context.Background(), []Message{{Role: "user", Content: "test"}}, nil, nil)

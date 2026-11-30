@@ -91,10 +91,10 @@ func TestSetup_InvalidRatioRejected(t *testing.T) {
 // 且 prompt/answer 原文绝不出现在 span 属性里（ADR-0023 决策 3）。
 func TestChatSpan_AttributesAndRedaction(t *testing.T) {
 	exp := withRecorder(t)
-	ctx, taskSpan := StartTask(context.Background(), "task-1", "session-xyz", "deepseek-chat")
+	ctx, taskSpan := StartTask(context.Background(), "task-1", "session-xyz", "deepseek-flash")
 	defer taskSpan.End()
 
-	c := WrapChatter(&fakeChatter{usage: llm.Usage{PromptTokens: 11, CompletionTokens: 7}}, WithModel("deepseek-chat"))
+	c := WrapChatter(&fakeChatter{usage: llm.Usage{PromptTokens: 11, CompletionTokens: 7}}, WithModel("deepseek-flash"))
 	_, err := c.ChatWithTools(ctx, []llm.Message{{Role: "user", Content: "secret-prompt-abc"}}, nil)
 	if err != nil {
 		t.Fatalf("ChatWithTools: %v", err)
@@ -113,7 +113,7 @@ func TestChatSpan_AttributesAndRedaction(t *testing.T) {
 	if v, _ := attrValue(chat.Attributes, attrOutputTokens); v != "7" {
 		t.Errorf("output tokens attr = %q, want 7", v)
 	}
-	if v, _ := attrValue(chat.Attributes, attrRequestModel); v != "deepseek-chat" {
+	if v, _ := attrValue(chat.Attributes, attrRequestModel); v != "deepseek-flash" {
 		t.Errorf("model attr = %q", v)
 	}
 	for _, kv := range chat.Attributes {
