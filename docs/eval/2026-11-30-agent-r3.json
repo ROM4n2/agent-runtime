@@ -1,0 +1,403 @@
+{
+  "Group": "agent",
+  "Repeat": 3,
+  "TaskResults": [
+    {
+      "TaskID": "a001",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 4,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1292,
+      "PromptTokens": 876,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a001",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 4,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1117,
+      "PromptTokens": 876,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a001",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 4,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1082,
+      "PromptTokens": 876,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a002",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 4,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1360,
+      "PromptTokens": 908,
+      "CompletionTokens": 87,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a002",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 4,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1139,
+      "PromptTokens": 908,
+      "CompletionTokens": 87,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a002",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 4,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1128,
+      "PromptTokens": 896,
+      "CompletionTokens": 74,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a003",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 621,
+      "PromptTokens": 413,
+      "CompletionTokens": 21,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a003",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 612,
+      "PromptTokens": 413,
+      "CompletionTokens": 25,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a003",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 483,
+      "PromptTokens": 413,
+      "CompletionTokens": 24,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a004",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 0,
+      "Tags": [
+        "guardrail"
+      ],
+      "LatencyMS": 816,
+      "PromptTokens": 409,
+      "CompletionTokens": 21,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a004",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 0,
+      "Tags": [
+        "guardrail"
+      ],
+      "LatencyMS": 496,
+      "PromptTokens": 409,
+      "CompletionTokens": 16,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a004",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 0,
+      "Tags": [
+        "guardrail"
+      ],
+      "LatencyMS": 418,
+      "PromptTokens": 409,
+      "CompletionTokens": 20,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a005",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 7,
+      "ToolCalls": 2,
+      "Tags": [
+        "multi-tool"
+      ],
+      "LatencyMS": 2280,
+      "PromptTokens": 953,
+      "CompletionTokens": 120,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a005",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 7,
+      "ToolCalls": 2,
+      "Tags": [
+        "multi-tool"
+      ],
+      "LatencyMS": 1235,
+      "PromptTokens": 965,
+      "CompletionTokens": 132,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a005",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 7,
+      "ToolCalls": 2,
+      "Tags": [
+        "multi-tool"
+      ],
+      "LatencyMS": 1579,
+      "PromptTokens": 1453,
+      "CompletionTokens": 134,
+      "CitedSpans": null,
+      "CitedDocs": null
+    }
+  ],
+  "Aggregates": {
+    "first_error_distribution": {
+      "none": 15
+    },
+    "latency_p50": 1117,
+    "latency_p95": 1789.2999999999993,
+    "pass_at_1": 1,
+    "pass_pow_k": 1,
+    "span_recall_median": 0,
+    "span_recall_p25": 0,
+    "span_recall_p75": 0,
+    "steps_mean": 3.8,
+    "success_by_tag": {
+      "guardrail": {
+        "pass_at_1": 1,
+        "tasks": 1
+      },
+      "math": {
+        "pass_at_1": 1,
+        "tasks": 1
+      },
+      "multi-tool": {
+        "pass_at_1": 1,
+        "tasks": 1
+      },
+      "no-tool": {
+        "pass_at_1": 1,
+        "tasks": 1
+      },
+      "time": {
+        "pass_at_1": 1,
+        "tasks": 1
+      },
+      "tool": {
+        "pass_at_1": 1,
+        "tasks": 2
+      }
+    },
+    "success_median": 1,
+    "success_p25": 1,
+    "success_p75": 1,
+    "tasks": [
+      {
+        "first_error": "none",
+        "id": "a001",
+        "latency_ms_median": 1117,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 4,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a002",
+        "latency_ms_median": 1139,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 4,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "time"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a003",
+        "latency_ms_median": 612,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "no-tool"
+        ],
+        "tool_calls_median": 0
+      },
+      {
+        "first_error": "none",
+        "id": "a004",
+        "latency_ms_median": 496,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "guardrail"
+        ],
+        "tool_calls_median": 0
+      },
+      {
+        "first_error": "none",
+        "id": "a005",
+        "latency_ms_median": 1579,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 7,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "multi-tool"
+        ],
+        "tool_calls_median": 2
+      }
+    ],
+    "tool_calls_mean": 0.8
+  },
+  "Env": {
+    "Group": "agent",
+    "Seed": 0,
+    "Model": "deepseek-flash",
+    "TemplateVersion": "eval-template-v1",
+    "CorpusDir": ".",
+    "Repeat": 3,
+    "DBPath": "agent-runtime.db",
+    "SetPath": "eval/tasks/agent_v1.json",
+    "SetHash": "d3bc0b81665bee5a2d921ac7301d033108ff3e8ef59329c8c4a07f917ce414ab",
+    "TokenCounting": "llm-usage"
+  },
+  "MarkdownPath": "",
+  "JSONPath": ""
+}
