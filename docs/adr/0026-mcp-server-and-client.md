@@ -1,0 +1,48 @@
+# ADR-0026：MCP Server 与 Client（stdio 子集）
+
+- 状态：Accepted
+- 日期：2026-11-30
+- 决策者：Hermes Agent（经用户确认“做两件，偏 agent 应用/平台”）
+- 关联：ADR-0017（工具即检索）、ADR-0022（运行时治理）、ADR-0023（可观测）
+
+## 背景
+
+2026 年 Agent 岗位 JD 中 MCP（Model Context Protocol）已从加分项变成接入标准。
+仓库此前只有 P9 规划文字，没有任何可运行实现；面试时无法证明“能把工具面接到
+生态协议”。同时评测集只有 5 条任务，不足以支撑组级 pass@k 与首错分布。
+
+## 决策
+
+1. 在 `mcp/` 新增**标准库实现**的 MCP stdio 子集，不引入第三方 SDK：
+   - `initialize` / `notifications/initialized`
+   - `tools/list`
+   - `tools/call`（工具执行失败返回 `result.isError=true`；未知工具返回 JSON-RPC `-32602`）
+   - `ping`
+   - 协议版本：`2025-06-18`
+2. **Server**：`mcp.Server` 包装现有 `tool.Registry`，通过 stdin/stdout 逐行
+   JSON-RPC 暴露工具。`main.go -mcp-server` 以独立进程模式运行；stdout 只允许
+   协议消息，日志强制走 stderr。
+3. **Client**：`mcp.Client` 启动外部 MCP Server 子进程，完成 initialize 握手与
+   `tools/list` 发现，把远端工具包装成本地 `tool.Tool`；`main.go -mcp-upstream`
+   在 Worker Pool `Start()` 前注入，复用既有白名单/预算/span 装饰器。
+4. 传输只实现 stdio：换行分隔 JSON-RPC、UTF-8、消息内不得含换行；stderr 用于日志。
+5. 评测集从 5 条扩到 25 条，覆盖单工具、无工具、禁止工具、多工具顺序、负号/小数、
+   工具失败与时区；新增 nightly/manual 的真实模型 eval workflow，用
+   `-eval-min-pass` 做回归门禁，密钥只走 GitHub Secret。
+
+## 后果
+
+- 正向：不增加依赖即可对接 Claude Desktop/Cursor/自研 MCP 客户端；外部工具与本地
+  工具共享同一注册表、治理和 OTel span 语义；面试可现场演示协议握手与越权拦截。
+- 负向/边界：只覆盖 tools 子集，不含 resources/prompts/sampling/HTTP SSE；客户端
+  请求串行化，未做并发多路复用；工具结果只取 text content，图片/结构化内容留待后续。
+- 安全：`tools/call` 仍受 `tool_allowlist`、`max_tool_calls`、`max_task_tokens` 约束；
+  远端工具名与本地重名时由调用方显式决定覆盖顺序，禁止默认静默覆盖。
+
+## 验证
+
+- `go test ./mcp/ -count=1`：initialize/tools list/call/协议错误/工具错误/取消。
+- `go test -race ./... -count=1`：全仓回归。
+- `go run . -mcp-server` 用脚本发 JSON-RPC 行，stdout 只含响应。
+- 真实模型 `-eval -group agent -set eval/tasks/agent_v1.json -repeat 3`，产出
+  pass@1 / pass^k / 首错分布报表。

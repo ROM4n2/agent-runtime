@@ -4,7 +4,8 @@
 
 异步任务 + Worker Pool + LLM Agent 的 Go 后端服务。客户端提交 prompt，服务异步调用 DeepSeek：
 worker 以 **think → call tool → observe** 的多步认知循环执行 agent（内置 `calculate` / `current_time` / `search_docs` 工具），
-通过轮询或 SSE 获取结果。支持用户主动取消、掉电崩溃恢复、FTS5+vec0 RRF 混合知识检索、SQLite WAL 事务持久队列削峰、SSE 原生打字机流式推断、多轮会话状态机与纯算法滑动上下文安全压缩。
+通过轮询或 SSE 获取结果；同时实现 **MCP stdio Server/Client**（ADR-0026），可把工具面接到外部 Agent 生态。
+支持用户主动取消、掉电崩溃恢复、FTS5+vec0 RRF 混合知识检索、SQLite WAL 事务持久队列削峰、SSE 原生打字机流式推断、多轮会话状态机与纯算法滑动上下文安全压缩。
 
 ## Architecture
 
@@ -123,6 +124,12 @@ go run . -eval -group hybrid -repeat 3 -template eval-template-v2
 
 # 3. Agent 轨迹评测（ADR-0022）：工具选择/答案片段/禁止项，repeat 才有 pass^k 意义
 go run . -eval -group agent -set eval/tasks/agent_v1.json -repeat 3 -out docs/eval -eval-min-pass 0.6
+
+# 4. MCP stdio 服务端：把内置工具暴露给 Claude Desktop / Cursor / 自研客户端
+go run . -mcp-server
+
+# 5. MCP 客户端：启动外部 Server，把其工具注入 Worker Pool（空格分隔命令）
+go run . -mcp-upstream "node ./examples/mcp-server.js" -dev
 ```
 
 ### Docker
@@ -207,11 +214,11 @@ Token 框填一次就会存进浏览器 `localStorage`，下次打开自动回�
 ## Testing
 
 ```powershell
-GOWORK=off go test -race ./... -count=1  # 613 个测试全绿，零 race
+GOWORK=off go test -race ./... -count=1  # 620 个测试全绿，零 race
 go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
 ```
 
-- **单测体系**：涵盖 12 个分层包，覆盖 store 状态机与 SessionStore 会话流、worker 并发与取消树、agent 认知循环与滑动窗口压缩、tool 注册表与 AST 算术求解器、retrieval 词法/向量/RRF 融合召回、eval 自动化判题器。
+- **单测体系**：涵盖 14 个分层包，覆盖 store 状态机与 SessionStore 会话流、worker 并发与取消树、agent 认知循环与滑动窗口压缩、tool 注册表与 AST 算术求解器、retrieval 词法/向量/RRF 融合召回、mcp 协议握手、eval 自动化判题器。
 - **静态架构与体积门禁**（`architecture_test.go`）：
   - **AST DAG 白名单**：用 `go/parser` 扫描全包 import 关系，严格锁死单向分层，杜绝跨层反向依赖（如 worker 严禁 import retrieval，api 严禁 import worker）；
   - **代码体积预算（Line Budget）**：强制生产 `.go` 文件 ≤ 400 行、测试文件 ≤ 800 行，多版本迭代防腐化。
@@ -221,6 +228,22 @@ go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
   - `BenchmarkSubmitParallel` ≈ 2.2 µs/op（并发提交）
   - `BenchmarkPoolEnqueue` ≈ 270 µs/op（含唤醒与队列争用，非纯调度开销）
   - `BenchmarkRunAgent` ≈ 1.3 µs/op（单步 agent 循环开销，不含模型调用）
+
+## Agent 轨迹评测（2026-11-30）
+
+`eval/tasks/agent_v1.json` 共 25 条，覆盖单工具、无工具、禁止工具、多工具顺序、
+负号/小数、工具失败与时区；DeepSeek Flash、`eval-template-v1`、seed=0、N=3：
+
+| 指标 | 值 |
+| --- | --- |
+| pass@1 / pass^k | 1.00 / 1.00（75/75） |
+| 首错分布 | none×75 |
+| 延迟 P50 / P95 | 1381.0 / 2074.6 ms |
+| 平均步数 / 工具调用 | 1.76 / 0.84 |
+| token（prompt + completion） | 58474 + 4138 |
+
+证据：`docs/eval/2026-11-30-agent25/2026-11-30-agent-r3.md`。`eval-min-pass` 可把
+该结果接成 CI 门禁；仓库的 nightly `Agent Eval` workflow 用 Secret 注入密钥。
 
 ## 检索实证对照（Evaluation Benchmark）
 
@@ -240,7 +263,7 @@ go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
 agent-runtime/
 ├── main.go               # 守护进程入口：配置加载 → 依赖组装 → 优雅停机
 ├── pprof.go              # 诊断端点：/debug/pprof/*（独立端口与 mux，默认关闭）
-├── cli.go                # 运维 CLI：-index 索引构建、-eval 对照评测子命令
+├── cli.go                # 运维 CLI：-index 索引、-eval 评测、-mcp-server/-mcp-upstream
 ├── architecture_test.go  # 根级架构守卫：AST DAG 白名单 + 400 行体积预算门禁
 ├── api/                  # HTTP 传输层（依赖 agent、metrics、store）
 │   ├── handler.go        # REST CRUD：/run、/tasks/{id}、/healthz、/metrics
@@ -258,6 +281,10 @@ agent-runtime/
 │       ├── registry.go   # 工具注册表（Errors-As-Messages）
 │       ├── calculate.go  # AST 递归下降算术求值器（防代码注入）
 │       └── time.go       # IANA 时区解析时间工具
+├── mcp/                  # MCP stdio 协议接入（ADR-0026）
+│   ├── protocol.go       # JSON-RPC 2.0 类型与协议错误码
+│   ├── server.go         # initialize/tools/list/tools/call 服务端
+│   └── client.go         # 子进程握手、tools/list 发现、远端工具本地包装
 ├── worker/               # 任务调度执行层（Worker Pool，纯化并发池）
 │   ├── pool.go           # Push-Notify 事务性抢占并发池、两阶段停机、排队排空
 │   ├── cancel.go         # POST /tasks/{id}/cancel 抢占取消（解耦 pool.go 防体积膨胀）

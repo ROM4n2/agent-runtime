@@ -2,9 +2,11 @@ package main
 
 import (
 	"agent-runtime/agent"
+	"agent-runtime/agent/tool"
 	"agent-runtime/api"
 	"agent-runtime/config"
 	"agent-runtime/llm"
+	"agent-runtime/mcp"
 	"agent-runtime/metrics"
 	"agent-runtime/obs"
 	"agent-runtime/retrieval"
@@ -12,10 +14,12 @@ import (
 	"agent-runtime/worker"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -40,6 +44,16 @@ func runWithArgs(args []string) int {
 	}
 	if f.helpRequested {
 		return 0 // 用法已由 flag 包打印：不装配、不校验密钥、不起服务
+	}
+	// MCP 服务端模式：stdout 是协议流，日志必须先改到 stderr。
+	// 该分支不加载 config / 不校验 API key，任何客户端都能独立拉起。
+	if f.mcpServer {
+		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+		if err := mcp.NewServer(tool.DefaultRegistry()).Serve(context.Background(), os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "mcp server: %v\n", err)
+			return 1
+		}
+		return 0
 	}
 
 	// 配置来源：进程环境 > 项目根 .env（仅填充未设置项）> config.yaml。
@@ -100,6 +114,28 @@ func runWithArgs(args []string) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// 外部 MCP 工具在池启动前注入；连接生命周期跟随主 ctx（停机时子进程被杀）。
+	var mcpClient *mcp.Client
+	if f.mcpUpstream != "" {
+		parts := strings.Fields(f.mcpUpstream)
+		if len(parts) == 0 {
+			slog.Error("-mcp-upstream 为空")
+			return 2
+		}
+		var err error
+		mcpClient, err = mcp.StartWithStderr(ctx, os.Stderr, parts[0], parts[1:]...)
+		if err != nil {
+			slog.Error("start MCP upstream", slog.Any("error", err))
+			return 1
+		}
+		defer func() {
+			if err := mcpClient.Close(); err != nil {
+				slog.Warn("close MCP upstream", slog.Any("error", err))
+			}
+		}()
+		slog.Info("MCP upstream connected", "tools", len(mcpClient.ToolInfos()), "command", parts[0])
+	}
 
 	// 可观测（ADR-0023）：端点为空 = noop；端点非法 = 启动失败（不静默降级）。
 	shutdownObs, err := obs.Setup(ctx, obs.Config{
@@ -182,6 +218,12 @@ func runWithArgs(args []string) int {
 	}
 	// search_docs 进 pool：必须在 Start 前注册，worker 消费任务时才看得到工具 spec。
 	p.RegisterTool(retrieval.SearchTool(idx, f.corpusDir))
+	// 外部 MCP 工具同样必须在 Start 前注册；装配顺序固定，重名时后者覆盖。
+	if mcpClient != nil {
+		for _, mt := range mcpClient.Tools() {
+			p.RegisterTool(mt)
+		}
+	}
 	// 工具 span 装饰器必须在注册完成后统一包装（含 search_docs）。
 	p.WrapTools(obs.WrapTool)
 

@@ -63,8 +63,11 @@
   `search.go`（FTS5 词法 + RRF 融合）、`vector_search.go`（vec0 KNN）、`embed.go`
   （向量客户端适配）、`chunk.go`（分块窗口）、`fingerprint.go`（语料指纹）、`tool.go`
   （`search_docs`，实现 `TerminalClassifier` 暴露 `"index missing"`）。
-- `eval/`：检索评测 harness（ADR-0018）：`run.go` 受控参数与预检、`collector.go` 全文收集、
-  `grader.go` Span 覆盖率、`aggregate.go` 分布指标、`report.go` Markdown+JSON 报表。
+- `mcp/`：MCP stdio 协议子集（ADR-0026）：`protocol.go` JSON-RPC、`server.go` 本地工具暴露、
+  `client.go` 外部 Server 子进程握手与 `tools/list` 发现；远端工具实现 `tool.Tool`。
+- `eval/`：评测 harness（ADR-0018/0022）：`run.go` 受控参数与预检、`collector.go` 全文收集、
+  `grader.go` Span 覆盖率、`agent_grader.go` 工具有序子序列/答案片段/禁止项、`aggregate.go`
+  分布指标与 pass@k、`gate.go` 显式阈值、`report.go` Markdown+JSON 报表。
 - `prompts/`：版本化系统提示词（`go:embed`），`default-v1`、`eval-template-v1`（空对照）、
   `eval-template-v2`（Grounded Citation 铁律）。
 - `store/`：`TaskStore` / `SessionStore` 接口；`store.go` 内存任务存储；`session.go` 内存会话；

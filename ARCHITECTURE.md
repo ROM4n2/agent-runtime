@@ -83,6 +83,7 @@
 | `worker/` | 并发调度器 | `Pool`（Goroutine 池）、抢占、超时、取消树、状态流转、治理终态归因 | `store/`, `agent/`, `metrics/`, `obs/` |
 | `api/` | HTTP 接入与网关 | 路由中间件链、JSON 契约、`TaskRunner` 消费者接口、Demo | `store/`, `agent/`, `metrics/` |
 | `obs/` | 可观测装饰层 | `invoke_agent`/`chat`/`execute_tool` span、traceparent 提取、OTLP/HTTP 导出 | `agent/`, `agent/tool/`, `llm/` |
+| `mcp/` | 协议接入层 | stdio JSON-RPC 的 initialize/tools/list/tools/call；Server 暴露本地工具，Client 把远端工具包装成 `tool.Tool` | `agent/tool/`, `llm/` |
 | `retrieval/` | 混合检索 | FTS5 词法 + vec0 向量 KNN + RRF 融合 | `llm/`（embed 客户端） |
 | `main.go` | 组合根 | 读取配置、依赖注入组装、优雅停机 | 全部包 |
 
