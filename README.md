@@ -164,7 +164,7 @@ Status 取值：`pending` → `running` → `done` / `failed`
 
 ## Observability
 
-`GET /metrics` 以 Prometheus 文本格式暴露进程内计数（`sync/atomic` 实现，零第三方依赖）：任务生命周期、上游重试/Token 成本，以及运行期治理拦截计数（`agent_governance_budget_exceeded_total` / `agent_governance_tool_denied_total`）。可观测性另有可选的 OTLP 链路追踪（ADR-0023）：设置 `otel_endpoint` 后输出 `invoke_agent → chat → execute_tool` span 树，零内容采集。
+`GET /metrics` 由 Prometheus 官方 Go 客户端（`client_golang`，ADR-0025）暴露：任务生命周期、上游重试/Token 成本、运行期治理拦截计数（`agent_governance_budget_exceeded_total` / `agent_governance_tool_denied_total`），以及按终态分标签的 `agent_task_duration_seconds` 直方图。可观测性另有可选的 OTLP 链路追踪（ADR-0023）：设置 `otel_endpoint` 后输出 `invoke_agent → chat → execute_tool` span 树，零内容采集。
 
 | 指标 | 类型 | 含义 |
 |------|------|------|
@@ -177,6 +177,7 @@ Status 取值：`pending` → `running` → `done` / `failed`
 | `agent_llm_retries_total` | counter | 累计上游 LLM 限流/5xx 重试次数（衡量上游稳定性） |
 | `agent_llm_prompt_tokens_total` | counter | 累计消耗的 Prompt Token 数 |
 | `agent_llm_completion_tokens_total` | counter | 累计消耗的 Completion Token 数 |
+| `agent_task_duration_seconds` | histogram | 任务端到端耗时，`status` 标签区分 `done`/`failed` |
 
 不变式：`submitted - done - failed = running + pending`。`running` 恒 `<= worker_concurrency`；
 若 `running` 接近并发上限而 `pending` 持续增长，说明消费者不足而非上游卡死。
@@ -198,7 +199,7 @@ Token 框填一次就会存进浏览器 `localStorage`，下次打开自动回�
 ## Testing
 
 ```powershell
-GOWORK=off go test -race ./... -count=1  # 602 个测试全绿，零 race
+GOWORK=off go test -race ./... -count=1  # 603 个测试全绿，零 race
 go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
 ```
 
@@ -285,7 +286,7 @@ agent-runtime/
 │   ├── client.go         # ChatWithTools、幂等 joinEndpoint、Usage 解析
 │   ├── retry.go          # 429/5xx 指数退避与 Retry-After 解析（请求体逐次重建）
 │   └── stream.go         # ChatWithToolsStream 原生 SSE 流式解析（首包前可重试、产出后禁重试）
-├── metrics/              # 监控度量（sync/atomic 零依赖 Prometheus 格式；pending 由装配层注入）
+├── metrics/              # 监控度量（Prometheus 官方客户端；任务耗时直方图 + pending 注入）
 ├── obs/                  # OpenTelemetry GenAI 追踪（OTLP/HTTP，零内容采集，ADR-0023）
 ├── config/               # 扁平配置解析器（环境变量 > config.yaml > 默认值）
 ├── docs/                 # ADR 决策记录、设计规格、实施计划与实测报表
@@ -295,7 +296,7 @@ agent-runtime/
 
 ## Tech Stack
 
-Go 1.26 · modernc.org/sqlite (纯 Go 无 CGO) · OpenTelemetry (OTLP/HTTP) · slog · Docker · DeepSeek API · 本地 Ollama (nomic-embed-text) · 以标准库为主（`net/http` / `embed` / `go/parser` / `httptest` / `sync/atomic` / `crypto/subtle`）。
+Go 1.26 · modernc.org/sqlite (纯 Go 无 CGO) · prometheus/client_golang · google/uuid (UUIDv7) · OpenTelemetry (OTLP/HTTP) · slog · Docker · DeepSeek API · 本地 Ollama (nomic-embed-text) · 以标准库为主（`net/http` / `embed` / `go/parser` / `httptest` / `crypto/subtle`）。
 
 ## License
 

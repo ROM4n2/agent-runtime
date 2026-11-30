@@ -35,9 +35,8 @@
 
 ### 2.1 技术基座
 
-- **Go 1.26.5**（`go.mod` 声明；Dockerfile 构建镜像仍为 `golang:1.24-alpine` + `GOTOOLCHAIN=auto` 自动升版）；**标准库优先**（`net/http` / `embed` / `go/parser` / `httptest` / `sync/atomic`）+ `slog`。
-- 唯一 opt-in 第三方依赖：`modernc.org/sqlite`（**纯 Go 无 CGO**），仅当 `db_path` 非空才加载；留空则用内存存储。
-- 默认零第三方依赖，Prometheus 文本指标用 `sync/atomic` 自实现。
+- **Go 1.26.5**（`go.mod` 声明；Dockerfile 构建镜像仍为 `golang:1.24-alpine` + `GOTOOLCHAIN=auto` 自动升版）；**标准库优先**（`net/http` / `embed` / `go/parser` / `httptest` / `crypto/subtle`）+ `slog`。
+- opt-in 第三方依赖仅限 ADR 显式批准项：`modernc.org/sqlite`（ADR-0010，纯 Go 无 CGO）、OpenTelemetry（ADR-0023）、`prometheus/client_golang` 与 `google/uuid`（ADR-0025）。
 
 ### 2.2 分层拓扑（Clean Architecture + 依赖倒置）
 
@@ -67,7 +66,7 @@
         └────────────────────────┘
 
    retrieval/  (独立顶层：FTS5 + vec0 + RRF 混合检索，零反向依赖)
-   metrics/    (leaf：Prometheus 文本指标，sync/atomic)
+   metrics/    (leaf：Prometheus 官方客户端指标 + 任务耗时直方图)
    obs/        (leaf：OpenTelemetry GenAI span 装饰器与 OTLP 导出)
    config/     (leaf：扁平配置解析，环境变量 > config.yaml > 默认值)
    prompts/    (版本化系统提示词，go:embed 内嵌)
@@ -99,7 +98,7 @@
   `POST /run` 可绑定 `session_id`，打破单轮任务孤岛。
 - **纯算法滑动窗口压缩**：`agent.CompactMessages` 无堆逃逸 Token 估算，首尾强锚定（System 提示 + 最新一轮），
   中间轮次按 User 边界折半截断并插入系统折叠注记，**零 LLM 调用开销**根除 Context Window 爆炸。
-- **可观测性与诊断**：`/metrics` 以 Prometheus 文本格式暴露 `agent_tasks_*` 任务生命周期指标、`agent_llm_*` 上游重试与 Token 成本指标，以及 `agent_governance_*` 预算/白名单拦截计数（`sync/atomic` 实现，零依赖）；`tasks` 表持久化单任务 `prompt_tokens`/`completion_tokens`；可选 OTLP 链路追踪（ADR-0023）输出 `invoke_agent → chat → execute_tool` span 树，零内容采集；`/healthz` 存活探针；独立端口/mux 提供 `/debug/pprof/*` 性能分析；指标仅暴露聚合计数，不含任务内容或上游响应体。
+- **可观测性与诊断**：`/metrics` 由 Prometheus 官方 Go 客户端暴露 `agent_tasks_*`、`agent_llm_*`、`agent_governance_*` 计数与 `agent_task_duration_seconds` 终态直方图（ADR-0025）；`tasks` 表持久化单任务 `prompt_tokens`/`completion_tokens`；可选 OTLP 链路追踪（ADR-0023）输出 `invoke_agent → chat → execute_tool` span 树，零内容采集；`/healthz` 存活探针；独立端口/mux 提供 `/debug/pprof/*` 性能分析；指标仅暴露聚合计数，不含任务内容或上游响应体。
 
 ---
 

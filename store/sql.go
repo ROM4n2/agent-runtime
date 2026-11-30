@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -41,7 +40,7 @@ func NewSQLStore(path string) (*SQLStore, error) {
 		return nil, err
 	}
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS tasks (
-		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		id         TEXT PRIMARY KEY,
 		status     TEXT NOT NULL,
 		prompt     TEXT NOT NULL,
 		result     TEXT NOT NULL DEFAULT '',
@@ -52,15 +51,6 @@ func NewSQLStore(path string) (*SQLStore, error) {
 	)`); err != nil {
 		db.Close()
 		return nil, err
-	}
-	// idx_tasks_status 支撑 ClaimNext 的「最老 pending 一条」与 PendingCount 的聚合计数。
-	// 缺此索引时两者都是全表 SCAN：ClaimNext 每抢一条扫一次全表，
-	// PendingCount 被 Enqueue 与 10ms 轮询反复调用，代价按轮询频率放大。
-	// 复合列顺序 (status, id) 同时服务 WHERE status=? 与 ORDER BY id ASC，
-	// 使「按 id 升序取第一条」直接沿索引游标读取，无需额外排序。
-	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, id)"); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("sqlstore: create idx_tasks_status: %w", err)
 	}
 	// 兼容已有数据库迁移：老库缺列时补列（ADR-0021 的 token 计量列同此路径）。
 	if err := ensureTaskColumn(db, "ALTER TABLE tasks ADD COLUMN session_id TEXT NOT NULL DEFAULT ''", "session_id"); err != nil {
@@ -74,6 +64,19 @@ func NewSQLStore(path string) (*SQLStore, error) {
 	if err := ensureTaskColumn(db, "ALTER TABLE tasks ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0", "completion_tokens"); err != nil {
 		db.Close()
 		return nil, err
+	}
+	// 旧库（P9/P10 时代）的 id 是 INTEGER AUTOINCREMENT；UUIDv7 需要 TEXT 主键。
+	// 先确保列齐全再重建表，避免迁移时 SELECT 到不存在的列。
+	if err := migrateTasksIDToText(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// idx_tasks_status 必须在迁移之后建：重建 tasks 表会连带删掉旧索引。
+	// 它支撑 ClaimNext 的「最老 pending 一条」与 PendingCount 的聚合计数；
+	// 复合列顺序 (status, id) 同时服务 WHERE status=? 与 ORDER BY id ASC。
+	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, id)"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("sqlstore: create idx_tasks_status: %w", err)
 	}
 	if err := initSessionSchema(db); err != nil {
 		db.Close()
@@ -91,31 +94,77 @@ func ensureTaskColumn(db *sql.DB, ddl, column string) error {
 	return nil
 }
 
+// migrateTasksIDToText 把旧版 `id INTEGER PRIMARY KEY AUTOINCREMENT` 的 tasks
+// 表重建为 TEXT 主键，并把旧数值 ID 原样转成字符串（旧记录仍可按 "1" 查询）。
+// 已是 TEXT 主键时直接返回。迁移与列补齐分开：调用点保证列已齐全。
+func migrateTasksIDToText(db *sql.DB) error {
+	var ddl string
+	err := db.QueryRow("SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'").Scan(&ddl)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("sqlstore: inspect tasks schema: %w", err)
+	}
+	normalized := strings.Join(strings.Fields(ddl), " ")
+	if !strings.Contains(normalized, "id INTEGER PRIMARY KEY") {
+		return nil
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // 已 Commit 后返回 ErrTxDone，可安全忽略
+
+	stmts := []string{
+		`CREATE TABLE tasks_uuid (
+			id         TEXT PRIMARY KEY,
+			status     TEXT NOT NULL,
+			prompt     TEXT NOT NULL,
+			result     TEXT NOT NULL DEFAULT '',
+			error      TEXT NOT NULL DEFAULT '',
+			session_id TEXT NOT NULL DEFAULT '',
+			prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+			completion_tokens INTEGER NOT NULL DEFAULT 0
+		)`,
+		`INSERT INTO tasks_uuid (id, status, prompt, result, error, session_id, prompt_tokens, completion_tokens)
+		 SELECT CAST(id AS TEXT), status, prompt, result, error, session_id, prompt_tokens, completion_tokens FROM tasks`,
+		`DROP TABLE tasks`,
+		`ALTER TABLE tasks_uuid RENAME TO tasks`,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("sqlstore: migrate tasks.id to TEXT: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
 // Close 释放底层数据库连接。进程停机时调用。
 func (s *SQLStore) Close() error {
 	return s.db.Close()
 }
 
-// CreateInSession 写入带会话关联的 pending 任务并由 SQLite 原生自增主键生成 id 返回。
+// CreateInSession 写入带会话关联的 pending 任务并返回 UUIDv7 id。
 // 极端情况下写入失败返回空串，调用方会据此让该次提交失败而非静默丢失。
 func (s *SQLStore) CreateInSession(prompt, sessionID string) string {
+	id := newTaskID()
+	if id == "" {
+		return ""
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	res, err := s.db.Exec(
-		"INSERT INTO tasks (status, prompt, session_id) VALUES (?, ?, ?)",
-		StatusPending, prompt, sessionID,
-	)
-	if err != nil {
+	if _, err := s.db.Exec(
+		"INSERT INTO tasks (id, status, prompt, session_id) VALUES (?, ?, ?, ?)",
+		id, StatusPending, prompt, sessionID,
+	); err != nil {
 		slog.Error("sqlstore: create in session", "error", err)
 		return ""
 	}
-	lastID, err := res.LastInsertId()
-	if err != nil {
-		slog.Error("sqlstore: last insert id", "error", err)
-		return ""
-	}
-	return strconv.FormatInt(lastID, 10)
+	return id
 }
 
 // Create 写入独立 pending 任务并返回 id。

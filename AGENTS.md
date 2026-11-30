@@ -2,7 +2,7 @@
 
 agent-runtime 是一个 Go 异步任务后端服务：客户端 `POST /run` 提交 prompt，服务落库入队，
 Worker Pool 内的 ReAct 工具调用智能体（DeepSeek，OpenAI 兼容协议）多步执行后，由客户端
-轮询或 SSE 取回结果。标准库优先；opt-in 第三方依赖仅有纯 Go 的 `modernc.org/sqlite` 与 OpenTelemetry SDK（ADR-0010 / ADR-0023）。
+轮询或 SSE 取回结果。标准库优先；opt-in 第三方依赖仅有 `modernc.org/sqlite`、OpenTelemetry、`prometheus/client_golang` 与 `google/uuid`（ADR-0010 / ADR-0023 / ADR-0025）。
 
 ## 验证基线（提交前必须全绿）
 
@@ -20,7 +20,7 @@ Worker Pool 内的 ReAct 工具调用智能体（DeepSeek，OpenAI 兼容协议�
 
 - 单向依赖 DAG：`api` 只依赖消费者接口 `TaskRunner`，禁止 import `worker`；
   `retrieval` 禁止 import `agent`/`worker`/`api`；由 `architecture_test.go` 静态强制。
-- 默认零第三方依赖；引入任何新依赖前先立 ADR（现有例外：`modernc.org/sqlite`、OpenTelemetry，见 ADR-0010 / ADR-0023）。
+- 默认零第三方依赖；引入任何新依赖前先立 ADR（现有例外：`modernc.org/sqlite`、OpenTelemetry、`prometheus/client_golang`、`google/uuid`，见 ADR-0010 / ADR-0023 / ADR-0025）。
 - 任务终态只能由 `store.Complete` 写；失败只存粗粒度分类，错误全文进日志，
   绝不进入会被序列化返回给调用方的 `Task`。
 - `store` 只经方法访问（整段持锁），`Get` 返回副本；禁止外部直接读写内部 map。

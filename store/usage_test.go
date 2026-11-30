@@ -136,4 +136,17 @@ func TestSQLStore_MigratesLegacyTaskTable(t *testing.T) {
 	if err := s.RecordUsage("1", 3, 4); err != nil {
 		t.Fatalf("RecordUsage on migrated db: %v", err)
 	}
+
+	// ADR-0025：迁移后 id 必须是 TEXT 主键，且迁移时被 DROP 掉的索引必须重建。
+	var idType string
+	if err := s.db.QueryRow("SELECT type FROM pragma_table_info('tasks') WHERE name='id'").Scan(&idType); err != nil {
+		t.Fatalf("inspect migrated id type: %v", err)
+	}
+	if idType != "TEXT" {
+		t.Errorf("tasks.id type = %q, want TEXT", idType)
+	}
+	var idxName string
+	if err := s.db.QueryRow("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_tasks_status'").Scan(&idxName); err != nil {
+		t.Fatalf("migrated index missing: %v", err)
+	}
 }

@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 func TestHandlerExposesCounters(t *testing.T) {
@@ -36,22 +38,35 @@ func TestHandlerExposesCounters(t *testing.T) {
 }
 
 func TestCounterMonotonic(t *testing.T) {
-	before := done.Load()
+	before := testutil.ToFloat64(done)
 	IncDone()
-	if done.Load() != before+1 {
-		t.Fatalf("done counter not incremented")
+	if got := testutil.ToFloat64(done); got != before+1 {
+		t.Fatalf("done counter = %v, want %v", got, before+1)
+	}
+}
+
+// TestTaskDurationHistogramExposed 验证官方客户端的 histogram 与 status 标签
+// 真正进入 exposition：这是手写文本格式给不了的 p95 基础。
+func TestTaskDurationHistogramExposed(t *testing.T) {
+	ObserveTaskDuration("done", 0.42)
+	body := scrape(t)
+	if !strings.Contains(body, "# TYPE agent_task_duration_seconds histogram") {
+		t.Fatalf("missing histogram declaration; got:\n%s", body)
+	}
+	if !strings.Contains(body, `agent_task_duration_seconds_bucket{status="done"`) {
+		t.Fatalf("missing status label on histogram; got:\n%s", body)
 	}
 }
 
 // TestGovernanceCountersExposed 验证治理拦截在指标端点可见（ADR-0022）：
 // 拦截若只写日志，运维无法证明规则在生效。
 func TestGovernanceCountersExposed(t *testing.T) {
-	beforeBudget := budgetExceeded.Load()
-	beforeDenied := toolDenied.Load()
+	beforeBudget := testutil.ToFloat64(budgetExceeded)
+	beforeDenied := testutil.ToFloat64(toolDenied)
 	IncBudgetExceeded()
 	IncToolDenied()
 
-	if budgetExceeded.Load() != beforeBudget+1 || toolDenied.Load() != beforeDenied+1 {
+	if testutil.ToFloat64(budgetExceeded) != beforeBudget+1 || testutil.ToFloat64(toolDenied) != beforeDenied+1 {
 		t.Fatalf("governance counters not incremented")
 	}
 
@@ -72,20 +87,20 @@ func TestGovernanceCountersExposed(t *testing.T) {
 // 恢复的任务回到 pending 排队，其 running 由抢占时的 IncClaimed 计入。
 // （旧语义曾在此直接 +running，导致重启后 running 虚高。）
 func TestIncRecoveredCountsRecoveriesOnly(t *testing.T) {
-	beforeRunning := running.Load()
-	beforeRecovered := recovered.Load()
+	beforeRunning := testutil.ToFloat64(running)
+	beforeRecovered := testutil.ToFloat64(recovered)
 
 	IncRecovered(2)
 
-	if got := recovered.Load(); got != beforeRecovered+2 {
-		t.Errorf("recovered = %d, want %d", got, beforeRecovered+2)
+	if got := testutil.ToFloat64(recovered); got != beforeRecovered+2 {
+		t.Errorf("recovered = %v, want %v", got, beforeRecovered+2)
 	}
-	if got := running.Load(); got != beforeRunning {
-		t.Errorf("IncRecovered 不得改变 running：got %d, want %d", got, beforeRunning)
+	if got := testutil.ToFloat64(running); got != beforeRunning {
+		t.Errorf("IncRecovered 不得改变 running：got %v, want %v", got, beforeRunning)
 	}
 
 	IncRecovered(0) // no-op，不得改变任何计数
-	if got := recovered.Load(); got != beforeRecovered+2 {
-		t.Errorf("IncRecovered(0) changed recovered to %d", got)
+	if got := testutil.ToFloat64(recovered); got != beforeRecovered+2 {
+		t.Errorf("IncRecovered(0) changed recovered to %v", got)
 	}
 }

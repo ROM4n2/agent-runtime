@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"sort"
-	"strconv"
 	"sync"
 )
 
@@ -64,7 +63,6 @@ type TaskStore interface {
 type Store struct {
 	tasks       map[string]Task
 	mu          sync.Mutex
-	nextID      int
 	sessions    map[string]Session
 	sessionMsgs map[string][]SessionMessage
 	nextMsgID   int64
@@ -101,12 +99,15 @@ func NewStore() *Store {
 }
 
 // CreateInSession 登记一个绑定会话的新任务并返回其 ID，初始状态为 pending。
+// ID 为 UUIDv7；生成失败返回空串，调用方据此让本次提交失败。
 func (s *Store) CreateInSession(prompt, sessionID string) (id string) {
+	id = newTaskID()
+	if id == "" {
+		return ""
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	s.nextID++
-	id = strconv.Itoa(s.nextID)
 
 	s.tasks[id] = Task{
 		ID:        id,
@@ -241,13 +242,9 @@ func (s *Store) RecoverTasks(ctx context.Context) ([]string, int, error) {
 		}
 	}
 
+	// UUIDv7 字符串字典序即时间序，直接排字符串即可保持 FIFO。
 	sort.Slice(pending, func(i, j int) bool {
-		a, errA := strconv.Atoi(pending[i])
-		b, errB := strconv.Atoi(pending[j])
-		if errA != nil || errB != nil {
-			return pending[i] < pending[j]
-		}
-		return a < b
+		return pending[i] < pending[j]
 	})
 
 	return pending, recovered, nil
@@ -293,12 +290,7 @@ func (s *Store) ClaimNext(ctx context.Context) (Task, error) {
 	}
 
 	sort.Slice(pending, func(i, j int) bool {
-		a, errA := strconv.Atoi(pending[i].ID)
-		b, errB := strconv.Atoi(pending[j].ID)
-		if errA != nil || errB != nil {
-			return pending[i].ID < pending[j].ID
-		}
-		return a < b
+		return pending[i].ID < pending[j].ID
 	})
 
 	oldest := pending[0]

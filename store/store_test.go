@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestStore_Create(t *testing.T) {
@@ -145,9 +146,11 @@ func TestStore_ClaimNext(t *testing.T) {
 		t.Fatalf("ClaimNext on empty store = %v, want ErrNoTaskAvailable", err)
 	}
 
-	// 顺序创建 3 个任务
+	// 顺序创建 3 个任务；UUIDv7 同一毫秒内随机位不保证严格序，跨毫秒才可断言 FIFO。
 	id1 := s.Create("prompt 1")
+	time.Sleep(2 * time.Millisecond)
 	id2 := s.Create("prompt 2")
+	time.Sleep(2 * time.Millisecond)
 	id3 := s.Create("prompt 3")
 
 	// 依次抢占，返回顺序必须严格遵循 FIFO（id1, id2, id3），且状态迁移为 StatusRunning

@@ -201,6 +201,10 @@ func (p *Pool) worker() {
 // process 执行单个任务：取 prompt → 调 LLM → 写回结果。
 // 任何错误都在这里终结——worker 是 goroutine，没有调用方可以把 error 返回给谁。
 func (p *Pool) process(id string) {
+	start := time.Now()
+	outcome := "failed"
+	// 端到端耗时按终态分标签；任何提前 return 保持 failed，只有成功路径改写 done。
+	defer func() { metrics.ObserveTaskDuration(outcome, time.Since(start).Seconds()) }()
 	// 从 p.ctx 派生：继承停机广播，同时携带可归因的取消 cause。
 	// 在状态更新为 running 前先登记 inFlight 句柄，消除 TOCTOU 竞态。
 	parentCtx, cancelCause := context.WithCancelCause(p.ctx)
@@ -275,6 +279,7 @@ func (p *Pool) process(id string) {
 		return
 	}
 
+	outcome = "done"
 	metrics.IncDone() // 终态：在飞数 -1，完成数 +1
 	if task.SessionID != "" {
 		if rErr := p.recordSessionTurn(p.ctx, task.SessionID, task.Prompt, res); rErr != nil {

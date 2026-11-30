@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 )
 
 // newSQLStore 在临时目录开一个 SQLite 后端，测试结束自动关闭。
@@ -117,25 +120,34 @@ func TestSQLStore_Delete(t *testing.T) {
 	}
 }
 
-func TestSQLStore_AutoIncrementID(t *testing.T) {
+func TestSQLStore_UUIDv7IDs(t *testing.T) {
 	s := newSQLStore(t)
-	id1 := s.Create("task 1")
-	id2 := s.Create("task 2")
-	id3 := s.Create("task 3")
-	if id1 != "1" || id2 != "2" || id3 != "3" {
-		t.Fatalf("expected IDs 1, 2, 3, got %q, %q, %q", id1, id2, id3)
+	ids := []string{s.Create("task 1"), s.Create("task 2"), s.Create("task 3")}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if id == "" {
+			t.Fatal("Create returned empty id")
+		}
+		u, err := uuid.Parse(id)
+		if err != nil {
+			t.Fatalf("id %q is not a UUID: %v", id, err)
+		}
+		if u.Version() != 7 {
+			t.Fatalf("id %q version = %d, want 7", id, u.Version())
+		}
+		if seen[id] {
+			t.Fatalf("duplicate id %q", id)
+		}
+		seen[id] = true
 	}
 
-	// 删除最大的 id3
-	if err := s.Delete(id3); err != nil {
+	// 删除一个后新建：UUID 空间不会回收/重用旧 ID。
+	if err := s.Delete(ids[2]); err != nil {
 		t.Fatalf("Delete id3: %v", err)
 	}
-
-	// 原旧代码如果执行 SELECT MAX，此时表里只有 1 和 2，MAX 为 2，新建任务会重用 id 3！
-	// 原生 AUTOINCREMENT 会记录 sqlite_sequence，新建任务必须生成 id 4！
 	id4 := s.Create("task 4")
-	if id4 != "4" {
-		t.Fatalf("expected AUTOINCREMENT ID 4 after deleting max id 3, got %q (old code reused max+1)", id4)
+	if id4 == "" || seen[id4] {
+		t.Fatalf("new id %q must be non-empty and unique", id4)
 	}
 }
 
@@ -150,7 +162,9 @@ func TestSQLStore_ClaimNext_FIFO(t *testing.T) {
 	}
 
 	id1 := s.Create("task 1")
+	time.Sleep(2 * time.Millisecond) // UUIDv7 同一毫秒内随机位不保证严格序；跨毫秒才可断言 FIFO
 	id2 := s.Create("task 2")
+	time.Sleep(2 * time.Millisecond)
 	id3 := s.Create("task 3")
 
 	t1, err := s.ClaimNext(ctx)
