@@ -32,12 +32,14 @@ func NewSQLStore(path string) (*SQLStore, error) {
 	}
 	// SQLite 单写者：连接池限 1，确保 busy_timeout 对该库所有连接生效。
 	db.SetMaxOpenConns(1)
-	// WAL：读不阻塞写、崩溃恢复更稳；busy_timeout 让写冲突时短等而非立刻报错。
-	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+	// 先设 busy_timeout 再切 WAL：多进程同时首次打开时，journal_mode 变更
+	// 也需要等锁；顺序反了会让并发打开直接报 database is locked。
+	if _, err := db.Exec("PRAGMA busy_timeout=5000"); err != nil {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec("PRAGMA busy_timeout=5000"); err != nil {
+	// WAL：读不阻塞写、崩溃恢复更稳；busy_timeout 让写冲突时短等而非立刻报错。
+	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		db.Close()
 		return nil, err
 	}
