@@ -306,7 +306,7 @@ func runOnce(ctx context.Context, cfg RunConfig, chatter agent.Chatter, reg *too
 		Success:          g.Success,
 		SpanRecall:       g.SpanRecall,
 		FirstError:       g.FirstError,
-		Steps:            len(trace),
+		Steps:            reportStepCount(task, trace),
 		ToolCalls:        len(toolCallSequence(trace)),
 		Tags:             task.Tags,
 		LatencyMS:        latencyMS,
@@ -315,4 +315,14 @@ func runOnce(ctx context.Context, cfg RunConfig, chatter agent.Chatter, reg *too
 		CitedSpans:       g.CitedSpans,
 		CitedDocs:        g.CitedDocs,
 	}, nil
+}
+
+// reportStepCount 统一报表的「步数」口径：
+// agent 任务按 LLM 轮次（max Step+1），与 max_steps 断言同源；retrieval 任务
+// 沿用 trace 条目数（其既有报表口径，不改变历史可比性）。
+func reportStepCount(task Task, trace []agent.TraceStep) int {
+	if task.IsAgent() {
+		return agentStepCount(trace)
+	}
+	return len(trace)
 }
