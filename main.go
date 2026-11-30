@@ -42,7 +42,12 @@ func runWithArgs(args []string) int {
 		return 0 // 用法已由 flag 包打印：不装配、不校验密钥、不起服务
 	}
 
-	// 配置来源：环境变量优先，其次 config.yaml（文件可选）。
+	// 配置来源：进程环境 > 项目根 .env（仅填充未设置项）> config.yaml。
+	// .env 缺失是正常状态；语法错误直接失败，不静默忽略半份配置。
+	if _, err := config.LoadDotEnv(".env"); err != nil {
+		slog.Error("load .env", slog.Any("error", err))
+		return 1
+	}
 	conf, err := config.Load("")
 	if err != nil {
 		slog.Error("load config", slog.Any("error", err))

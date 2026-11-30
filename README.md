@@ -53,20 +53,28 @@ worker 以 **think → call tool → observe** 的多步认知循环执行 agent
 
 ### 配置密钥
 
-两种配置方式，**环境变量优先级更高**（会覆盖配置文件）：
+三种配置方式，**进程环境变量 > 项目根 `.env` > `config.yaml` > 默认值**：
 
 ```powershell
-# 方式一：环境变量
+# 方式一：.env（推荐；只填未设置的变量，已在 .gitignore 中）
+Copy-Item .env.example .env   # 然后填 DEEPSEEK_API_KEY
+go run . -eval -group agent -set eval/tasks/agent_v1.json -repeat 1
+```
+
+```powershell
+# 方式二：环境变量
 $env:DEEPSEEK_API_KEY = "sk-你的key"
 $env:API_AUTH_KEY = "你的服务端密钥"   # 生产必填；本地不设时需加 -dev
 go run . -dev   # 仅本地演示：允许空 API_AUTH_KEY
 ```
 
 ```powershell
-# 方式二：配置文件（推荐本地开发，配一次即可）
+# 方式三：配置文件（推荐长期本地开发）
 Copy-Item config.yaml.example config.yaml   # 然后填真实值
 go run .
 ```
+
+`.env` 支持 `KEY=VALUE`、`#` 注释、`export` 前缀与单/双引号；不展开 `${VAR}`。语法错误会让启动失败，不会留下半份环境。
 
 `config.yaml` 已被 `.gitignore` 忽略。只支持扁平的 `key: value`，解析到嵌套或未知 key 会直接启动失败，不静默忽略。已支持 20 项配置：`deepseek_api_key`、`api_auth_key`、`model`、`db_path`、`task_timeout_seconds`、`embed_base_url`、`embed_api_key`、`embed_model`、`embed_dim`、`max_queue_size`、`worker_concurrency`、`max_context_tokens`、`session_history_limit`、`pprof_addr`、`max_task_tokens`、`max_tool_calls`、`tool_allowlist`、`otel_endpoint`、`otel_service_name`、`otel_sample_ratio`：
 
