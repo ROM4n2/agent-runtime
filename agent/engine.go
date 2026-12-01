@@ -58,172 +58,197 @@ type RunOptions struct {
 	OnDelta         func(step int, text string)
 	// Limits 是单任务运行时治理参数（ADR-0022）：零值不额外限制。
 	Limits Limits
+	// InitialCheckpoint 非空表示从步骤级断点续跑（ADR-0027 决策 3）：
+	// Step/Turns/TotalTokens/ToolCalls 恢复治理与上下文状态，
+	// PendingCalls 是上一轮尚未执行的调用（首元素通常就是待审批的那一个）。
+	InitialCheckpoint *Checkpoint
+	// Decision 是人工审批结论；仅在 InitialCheckpoint 非空时有意义。
+	Decision *ApprovalDecision
+	// OnCheckpoint 在每轮工具执行完成后回调，供 worker 落盘断点。
+	OnCheckpoint func(Checkpoint)
+	// ApprovalTools 是配置层强制要求审批的工具名集合（ADR-0027 决策 2 的兜底轨道）。
+	ApprovalTools map[string]bool
+}
+
+// runner 聚合一次运行的循环状态。它独立于 RunWithOptions 存在的理由：
+// 断点续跑要把 step/turns/token/调用计数整体接续，散落的局部变量无法表达；
+// 且审批与续跑逻辑必须与 LLM 轮次循环解耦，否则 engine.go 会突破行数预算。
+type runner struct {
+	ctx     context.Context
+	chatter Chatter
+	reg     *tool.Registry
+	tools   []llm.Tool
+	onStep  func(TraceStep)
+	opts    RunOptions
+	// turns 是喂回上游的消息流，也是断点快照的主体。
+	turns       []llm.Message
+	pending     []llm.ToolCall
+	step        int
+	totalTokens int
+	toolCalls   int
+	maxSteps    int
+	// retried 按工具调用 ID 去重：同一个 tc.ID 最多重试一次，
+	// 否则模型重复同一调用会把一次瞬时故障放大成重试风暴。
+	retried map[string]bool
+	// approved 记录续跑时已获人工批准、不再二次拦截的调用 ID。
+	approved map[string]bool
+}
+
+// newRunner 装配一次运行所需的状态，并按对话历史规则构造初始消息流。
+func newRunner(ctx context.Context, c Chatter, prompt string, reg *tool.Registry, onStep func(TraceStep), opts RunOptions) *runner {
+	var specs []llm.Tool
+	if reg != nil {
+		specs = reg.Specs()
+	}
+	return &runner{
+		ctx:      ctx,
+		chatter:  c,
+		reg:      reg,
+		tools:    specs,
+		onStep:   onStep,
+		opts:     opts,
+		turns:    initialTurns(prompt, opts),
+		maxSteps: opts.Limits.maxSteps(),
+		retried:  make(map[string]bool),
+		approved: make(map[string]bool),
+	}
+}
+
+// initialTurns 按既有装配规则构造消息流：有历史用历史，
+// 否则 system+user，再退化为裸 user（保持与 P1 起的上下文契约一致）。
+func initialTurns(prompt string, opts RunOptions) []llm.Message {
+	if len(opts.HistoryMessages) > 0 {
+		turns := make([]llm.Message, len(opts.HistoryMessages))
+		copy(turns, opts.HistoryMessages)
+		return turns
+	}
+	if opts.SystemPrompt != "" {
+		return []llm.Message{
+			{Role: "system", Content: opts.SystemPrompt},
+			{Role: "user", Content: prompt},
+		}
+	}
+	return []llm.Message{{Role: "user", Content: prompt}}
+}
+
+// emit 上报一条 trace 步骤。
+func (r *runner) emit(kind, toolName, detail, callID string) {
+	if r.onStep == nil {
+		return
+	}
+	r.onStep(TraceStep{Step: r.step, Kind: kind, Tool: toolName, Detail: detail, CallID: callID})
+}
+
+// checkProjectedBudget 在调用前做保守准入：用当前消息估算下一轮 prompt，
+// 避免大 prompt 第一次调用就把预算烧穿。usage 返回后再用实测值结算。
+func (r *runner) checkProjectedBudget() error {
+	if r.opts.Limits.MaxTokens <= 0 {
+		return nil
+	}
+	projected := r.totalTokens + EstimateTokens(r.turns, 0.5)
+	if projected <= r.opts.Limits.MaxTokens {
+		return nil
+	}
+	r.emit(KindError, "", "budget exceeded: tokens", "")
+	return fmt.Errorf("%w: projected tokens %d/%d", ErrBudgetExceeded, projected, r.opts.Limits.MaxTokens)
+}
+
+// chat 发起一次上游调用：若 Chatter 支持流式增量且注入了 OnDelta，
+// 走流式推断以实时广播逐字增量；否则平滑回退到标准全量调用。
+func (r *runner) chat() (*llm.AssistantTurn, error) {
+	if sc, ok := r.chatter.(llm.StreamingChatter); ok && r.opts.OnDelta != nil {
+		return sc.ChatWithToolsStream(r.ctx, r.turns, r.tools, func(delta string) {
+			r.opts.OnDelta(r.step, delta)
+		})
+	}
+	return r.chatter.ChatWithTools(r.ctx, r.turns, r.tools)
+}
+
+// accountUsage 结算本轮用量并校验 token 预算：优先 API 实测 usage，
+// 上游不返回 usage 时用本轮 prompt 估算兜底，避免预算静默变成 no-op。
+func (r *runner) accountUsage(resp *llm.AssistantTurn) error {
+	if r.opts.OnUsage != nil && (resp.Usage.PromptTokens > 0 || resp.Usage.CompletionTokens > 0 || resp.Usage.TotalTokens > 0) {
+		r.opts.OnUsage(resp.Usage)
+	}
+	used := usageTokens(resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Usage.TotalTokens)
+	if used == 0 {
+		used = EstimateTokens(r.turns, 0.5)
+	}
+	r.totalTokens += used
+	if err := r.opts.Limits.checkTokens(r.totalTokens); err != nil {
+		r.emit(KindError, "", "budget exceeded: tokens", "")
+		return err
+	}
+	return nil
+}
+
+// execWithRetry 执行工具调用；遇到可重试错误时按 tc.ID 去重后重试一次，
+// 退避用 ctx 感知定时器（ctx 取消则放弃重试，错误照常分类上报）。
+func (r *runner) execWithRetry(tc llm.ToolCall) (string, error) {
+	if r.reg == nil {
+		return "error: no tool registry", nil
+	}
+	res, err := r.reg.ExecuteErr(r.ctx, tc)
+	if err == nil || !isRetryable(err) || r.retried[tc.ID] {
+		return res, err
+	}
+	r.retried[tc.ID] = true
+	if !waitBackoff(r.ctx, retryBackoff) {
+		return res, err
+	}
+	return r.reg.ExecuteErr(r.ctx, tc)
 }
 
 // RunWithOptions 使用可选参数执行认知循环。
 func RunWithOptions(ctx context.Context, c Chatter, prompt string, reg *tool.Registry, onStep func(TraceStep), opts RunOptions) (string, error) {
-	var tools []llm.Tool
-	if reg != nil {
-		tools = reg.Specs()
+	r := newRunner(ctx, c, prompt, reg, onStep, opts)
+	// 断点续跑：先补齐上一轮尚未执行的调用（含人工审批结论），
+	// 完成后 step 推进到下一轮再发起 LLM 调用。已执行过的工具绝不重跑。
+	if err := r.restoreFromCheckpoint(); err != nil {
+		return "", err
 	}
 
-	// retried 按工具调用 ID 去重：同一个 tc.ID 最多重试一次，
-	// 否则模型重复同一调用会把一次瞬时故障放大成重试风暴。
-	retried := make(map[string]bool)
-
-	// execWithRetry 执行工具调用；遇到可重试错误时按 tc.ID 去重后重试一次，
-	// 退避用 ctx 感知定时器（ctx 取消则放弃重试，错误照常分类上报）。
-	// 抽成闭包是为了让下面的循环体保持 guard clause 式平铺。
-	execWithRetry := func(tc llm.ToolCall) (string, error) {
-		if reg == nil {
-			return "error: no tool registry", nil
+	for ; r.step < r.maxSteps; r.step++ {
+		if err := r.checkProjectedBudget(); err != nil {
+			return "", err
 		}
-		res, err := reg.ExecuteErr(ctx, tc)
-		if err == nil || !isRetryable(err) || retried[tc.ID] {
-			return res, err
-		}
-		retried[tc.ID] = true
-		if !waitBackoff(ctx, retryBackoff) {
-			return res, err
-		}
-		return reg.ExecuteErr(ctx, tc)
-	}
-
-	var turns []llm.Message
-	if len(opts.HistoryMessages) > 0 {
-		turns = make([]llm.Message, len(opts.HistoryMessages))
-		copy(turns, opts.HistoryMessages)
-	} else if opts.SystemPrompt != "" {
-		turns = []llm.Message{
-			{Role: "system", Content: opts.SystemPrompt},
-			{Role: "user", Content: prompt},
-		}
-	} else {
-		turns = []llm.Message{{Role: "user", Content: prompt}}
-	}
-
-	step := 0
-	// 治理状态只在本轮循环内累计：token 用 API 实测 usage（软边界），
-	// 工具调用数按逻辑调用计（重试不额外计数，避免瞬时故障被当成超限）。
-	totalTokens := 0
-	toolCalls := 0
-	maxSteps := opts.Limits.maxSteps()
-	emit := func(kind, toolName, detail, callID string) {
-		if onStep != nil {
-			onStep(TraceStep{
-				Step:   step,
-				Kind:   kind,
-				Tool:   toolName,
-				Detail: detail,
-				CallID: callID,
-			})
-		}
-	}
-
-	for ; step < maxSteps; step++ {
-		var (
-			resp *llm.AssistantTurn
-			err  error
-		)
-		// 调用前先做保守准入：用当前消息估算下一轮 prompt，避免大 prompt
-		// 第一次调用就把预算烧穿。usage 返回后再用实测值结算。
-		if opts.Limits.MaxTokens > 0 {
-			projected := totalTokens + EstimateTokens(turns, 0.5)
-			if projected > opts.Limits.MaxTokens {
-				emit(KindError, "", "budget exceeded: tokens", "")
-				return "", fmt.Errorf("%w: projected tokens %d/%d", ErrBudgetExceeded, projected, opts.Limits.MaxTokens)
-			}
-		}
-		// 若 Chatter 支持流式增量推断且调用方注入了 OnDelta 回调，
-		// 则走流式推断以实时广播逐字增量；否则平滑回退到标准全量调用。
-		if sc, ok := c.(llm.StreamingChatter); ok && opts.OnDelta != nil {
-			resp, err = sc.ChatWithToolsStream(ctx, turns, tools, func(delta string) {
-				opts.OnDelta(step, delta)
-			})
-		} else {
-			resp, err = c.ChatWithTools(ctx, turns, tools)
-		}
+		resp, err := r.chat()
 		if err != nil {
-			emit(KindError, "", "upstream error", "")
+			r.emit(KindError, "", "upstream error", "")
 			return "", err
 		}
 		if resp == nil {
-			emit(KindError, "", "upstream error", "")
+			r.emit(KindError, "", "upstream error", "")
 			return "", errors.New("nil response from chatter")
 		}
-
-		if opts.OnUsage != nil && (resp.Usage.PromptTokens > 0 || resp.Usage.CompletionTokens > 0 || resp.Usage.TotalTokens > 0) {
-			opts.OnUsage(resp.Usage)
-		}
-		// token 预算在每步返回后结算：优先 API 实测 usage；上游不返回 usage
-		// 时用本轮 prompt 估算兜底，避免预算静默变成 no-op。
-		used := usageTokens(resp.Usage.PromptTokens, resp.Usage.CompletionTokens, resp.Usage.TotalTokens)
-		if used == 0 {
-			used = EstimateTokens(turns, 0.5)
-		}
-		totalTokens += used
-		if err := opts.Limits.checkTokens(totalTokens); err != nil {
-			emit(KindError, "", "budget exceeded: tokens", "")
+		if err := r.accountUsage(resp); err != nil {
 			return "", err
 		}
-
 		if resp.Content != "" {
-			emit(KindThink, "", resp.Content, "")
+			r.emit(KindThink, "", resp.Content, "")
 		}
-
 		if len(resp.ToolCalls) == 0 {
-			emit(KindFinal, "", resp.Content, "")
+			r.emit(KindFinal, "", resp.Content, "")
 			return resp.Content, nil
 		}
 
-		turns = append(turns, llm.Message{
+		r.turns = append(r.turns, llm.Message{
 			Role:      "assistant",
 			Content:   resp.Content,
 			ToolCalls: resp.ToolCalls,
 		})
-		for _, tc := range resp.ToolCalls {
-			// 白名单先于执行：被提示注入的模型会换工具重试，因此越权调用
-			// 直接终止而不是把错误喂回模型「自纠」（ADR-0022 决策 5）。
-			if !opts.Limits.allowsTool(tc.Function.Name) {
-				emit(KindError, tc.Function.Name, "tool not allowed", tc.ID)
-				return "", fmt.Errorf("%w: %s", ErrToolNotAllowed, tc.Function.Name)
-			}
-			toolCalls++
-			if err := opts.Limits.checkToolCalls(toolCalls); err != nil {
-				emit(KindError, tc.Function.Name, "budget exceeded: tool calls", tc.ID)
-				return "", err
-			}
-			emit(KindToolCall, tc.Function.Name, tc.Function.Arguments, tc.ID)
-
-			res, err := execWithRetry(tc)
-			if err != nil {
-				// 工具错误若实现 TerminalClassifier，保留脱敏终态并终止任务；
-				// 否则只把粗分类写进 trace，错误串喂回模型自纠。
-				var term tool.TerminalClassifier
-				if errors.As(err, &term) && term.TerminalStatus() != "" {
-					emit(KindError, tc.Function.Name, term.TerminalStatus(), tc.ID)
-					return "", err
-				}
-				emit(KindError, tc.Function.Name, toolErrorClass(err), tc.ID)
-				res = "error: " + err.Error()
-			} else {
-				emit(KindToolResult, tc.Function.Name, res, tc.ID)
-			}
-
-			turns = append(turns, llm.Message{
-				Role:       "tool",
-				Content:    res,
-				ToolCallID: tc.ID,
-			})
+		if err := r.execCalls(resp.ToolCalls); err != nil {
+			return "", err
 		}
+		r.notifyCheckpoint()
 	}
 
 	// 合成终止事件不是一次新的 LLM 调用：把 step 退回最后一轮，
 	// 否则 max(Step)+1 会把步数多算 1。
-	if step > 0 {
-		step--
+	if r.step > 0 {
+		r.step--
 	}
-	emit(KindError, "", "max steps exceeded", "")
+	r.emit(KindError, "", "max steps exceeded", "")
 	return "", errors.New("agent exceeded max steps")
 }
 
