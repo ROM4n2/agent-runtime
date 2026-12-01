@@ -251,9 +251,11 @@ go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
 
 **证据强度（务必与上面 1.00 一起读）**：
 
-- 25 题中 12 题为单一 `calculate` 算术，时区题的 `expect_answer` 与 prompt 要求
-  包含的时区名重合，a021 的期望串 `division by zero` 也已在 prompt 里给出——
-  这些题的答案判据近乎恒真，实际约束主要来自 `expect_tools`；
+- 25 题中有 13 题只要求 `calculate` 一个工具且答案为短数值
+  （a001、a006–a010、a015–a018、a021、a023、a025）；a002/a012/a024 的
+  `expect_answer` 就是 prompt 要求包含的时区名，a021 的期望串
+  `division by zero` 也已在 prompt 里给出——这几题的答案判据近乎恒真，
+  实际约束主要来自 `expect_tools`；
 - 证据 JSON 只落 TaskID / Success / 延迟 / token，不含原始回答与工具调用参数，
   第三方无法离线复核轨迹；
 - 报表自身的结论节仍标注「待人工判定」。因此 1.00 应读作「当前任务集、单次 N=3
