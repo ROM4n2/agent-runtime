@@ -402,6 +402,25 @@ func TestDemoPage(t *testing.T) {
 	if strings.Contains(body, "insertAdjacentHTML") {
 		t.Errorf("demo body contains forbidden insertAdjacentHTML (must use safe DOM methods)")
 	}
+
+	// HITL 审批面板是 demo 唯一的审批入口：把它从 HTML 里删掉不会有任何
+	// Go 编译错误，因此用契约断言钉住（README 的 Demo 小节承诺了这块交互）。
+	for _, want := range []string{
+		`id="approval"`,
+		`id="ap-tool"`,
+		`id="ap-call"`,
+		`id="ap-args"`,
+		`id="ap-approve"`,
+		`id="ap-reject"`,
+		`id="ap-abort"`,
+		`"/approve"`,
+		`approval_required`,
+		`abort_on_reject: abortOnReject`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("demo body missing HITL approval marker %q", want)
+		}
+	}
 }
 
 func TestHandleRun_QueueFullNoZombie(t *testing.T) {

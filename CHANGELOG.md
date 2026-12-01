@@ -5,6 +5,10 @@
 ## [Unreleased]
 
 ### Added
+- 步骤级 Checkpoint 与 Human-in-the-Loop 工具审批流（ADR-0027）：新增非终态 `waiting_approval`、
+  `store.CheckpointStore`（内存 + SQLite `task_checkpoints`）、`tool.ApprovalClassifier` 与配置项
+  `approval_required_tools`；命中高危工具时落盘断点并释放 worker 槽位，人工 `POST /tasks/{id}/approve`
+  批复后从断点续跑（已执行完的工具不重跑），SSE 新增 `event: approval_required`。
 - Agent 轨迹评测证据落盘：逐任务 JSON 新增原始回答（`RawAnswer`）与工具调用参数/结果（`ToolTrace`），可离线复核。
 - MCP stdio Server/Client（ADR-0026），含上游握手限时与工具重名判重。
 - 会话状态机、滑动上下文安全压缩与并发池弹性配置（ADR-0020）。

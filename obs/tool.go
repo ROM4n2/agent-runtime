@@ -26,6 +26,16 @@ type spanTool struct {
 
 func (t *spanTool) Spec() llm.Tool { return t.inner.Spec() }
 
+// RequiresApproval 透传内层工具的可选审批契约（ADR-0027 决策 2）。
+//
+// 装饰器必须显式透传：agent 用类型断言识别 ApprovalClassifier，若 spanTool 不实现它，
+// 生产装配（main 对所有工具调用 obs.WrapTool）会让高危工具静默绕过人工审批——
+// 单测里不加装饰器永远是绿的，缺陷只在生产路径出现。
+func (t *spanTool) RequiresApproval() bool {
+	ac, ok := t.inner.(tool.ApprovalClassifier)
+	return ok && ac.RequiresApproval()
+}
+
 func (t *spanTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
 	ctx, span := startSpan(ctx, opExecuteTool, trace.SpanKindInternal,
 		attribute.String(attrOperationName, opExecuteTool),

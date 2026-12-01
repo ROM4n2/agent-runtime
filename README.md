@@ -40,6 +40,8 @@ worker 以 **think → call tool → observe** 的多步认知循环执行 agent
   │───────────────────────→│ SSE: event: delta (打字机) + step + done
   │ POST /tasks/{id}/cancel │
   │───────────────────────→│ api: Pool.Cancel → context 物理中断上游
+  │ POST /tasks/{id}/approve│
+  │───────────────────────→│ api: ResolveApproval → Enqueue（从断点续跑）
   │ GET /sessions/{id}      │
   │───────────────────────→│ api: SessionStore.GetOrCreateSession → Session JSON (200)
   │ GET /sessions/{id}/msgs │
@@ -51,7 +53,7 @@ worker 以 **think → call tool → observe** 的多步认知循环执行 agent
 > 仅本地演示可显式加 `-dev` 放行。
 >
 > 路由分两组：业务路由（`POST /run`、`GET /tasks/{id}`、`POST /tasks/{id}/cancel`、
-> `GET /tasks/{id}/events`）走完整中间件链；
+> `POST /tasks/{id}/approve`、`GET /tasks/{id}/events`）走完整中间件链；
 > 运维/演示路由（`GET /healthz`、`GET /metrics`、`GET /`）只走 `Recover → RequestID`，
 > 保证探活与指标抓取不被限流或鉴权挡住。
 
@@ -82,7 +84,7 @@ go run .
 
 `.env` 支持 `KEY=VALUE`、`#` 注释、`export` 前缀与单/双引号；不展开 `${VAR}`。语法错误会让启动失败，不会留下半份环境。
 
-`config.yaml` 已被 `.gitignore` 忽略。只支持扁平的 `key: value`，解析到嵌套或未知 key 会直接启动失败，不静默忽略。已支持 20 项配置：`deepseek_api_key`、`api_auth_key`、`model`、`db_path`、`task_timeout_seconds`、`embed_base_url`、`embed_api_key`、`embed_model`、`embed_dim`、`max_queue_size`、`worker_concurrency`、`max_context_tokens`、`session_history_limit`、`pprof_addr`、`max_task_tokens`、`max_tool_calls`、`tool_allowlist`、`otel_endpoint`、`otel_service_name`、`otel_sample_ratio`：
+`config.yaml` 已被 `.gitignore` 忽略。只支持扁平的 `key: value`，解析到嵌套或未知 key 会直接启动失败，不静默忽略。已支持 21 项配置：`deepseek_api_key`、`api_auth_key`、`model`、`db_path`、`task_timeout_seconds`、`embed_base_url`、`embed_api_key`、`embed_model`、`embed_dim`、`max_queue_size`、`worker_concurrency`、`max_context_tokens`、`session_history_limit`、`pprof_addr`、`max_task_tokens`、`max_tool_calls`、`tool_allowlist`、`approval_required_tools`、`otel_endpoint`、`otel_service_name`、`otel_sample_ratio`：
 
 ```yaml
 deepseek_api_key: "sk-你的key"
@@ -98,6 +100,7 @@ pprof_addr: "" # 可选：非空则在独立端口暴露 /debug/pprof（如 127.
 max_task_tokens: 0 # 可选：单任务 token 上限（0=不限，ADR-0022）；环境变量 MAX_TASK_TOKENS
 max_tool_calls: 0 # 可选：单任务工具调用上限（0=不限）；环境变量 MAX_TOOL_CALLS
 tool_allowlist: "" # 可选：逗号分隔工具白名单（空=全部允许）；环境变量 TOOL_ALLOWLIST
+approval_required_tools: "" # 可选：逗号分隔需人工审批的工具名（空=不强制，ADR-0027）；环境变量 APPROVAL_REQUIRED_TOOLS
 otel_endpoint: "" # 可选：OTLP/HTTP 端点（如 http://127.0.0.1:4318）；空=关闭追踪，ADR-0023
 otel_service_name: "agent-runtime" # 可选：trace 的 service.name
 otel_sample_ratio: 1.0 # 可选：[0,1] 根 span 采样率；生产建议 0.1
@@ -173,15 +176,19 @@ Invoke-RestMethod -Uri http://localhost:8080/metrics
 | ------ | ------------------------- | ---------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | POST   | `/run`                    | 提交任务（支持可选绑定会话） | `{"prompt":"...","session_id":"..."}` | `202 {"task_id":"1","session_id":"..."}`                                                                       |
 | GET    | `/tasks/{id}`             | 查询状态（轮询）             | -                                     | `{"id":"1","status":"done","prompt":"...","result":"...","error":"","prompt_tokens":11,"completion_tokens":5}` |
-| POST   | `/tasks/{id}/cancel`      | 主动取消在飞任务             | `{"reason":"user_aborted"}`（可选）   | `202 {"id":"1","status":"canceling"}`；任务不在飞返回 `409`                                                    |
-| GET    | `/tasks/{id}/events`      | SSE 实时流式推送             | -                                     | `text/event-stream`：`event: delta` (打字机增量) / `event: step` / `event: done`                               |
+| POST   | `/tasks/{id}/cancel`      | 主动取消在飞（`running`）任务 | `{"reason":"user_aborted"}`（可选）   | `202 {"id":"1","status":"canceling"}`；任务不在飞（含 `waiting_approval`）返回 `409`，放弃挂起任务请走 `/approve` |
+| POST   | `/tasks/{id}/approve`     | 人工审批批复（HITL，ADR-0027） | `{"call_id":"call_2","approved":true,"reason":"ok"}` | `202 {"id":"1","status":"pending"}`；非挂起态 / `call_id` 不匹配返回 `409`，缺 `call_id` 返回 `400` |
+| GET    | `/tasks/{id}/events`      | SSE 实时流式推送             | -                                     | `text/event-stream`：`event: delta` (打字机增量) / `event: step` / `event: done`；挂起等审批时下发 `event: approval_required` |
 | GET    | `/sessions/{id}`          | 获取会话元数据               | -                                     | `200 {"id":"sess_1","created_at":"...","updated_at":"..."}`                                                    |
 | GET    | `/sessions/{id}/messages` | 获取会话多轮历史             | `?limit=N`（可选，默认 100）          | `200 [{"id":1,"role":"user","content":"..."},...]`                                                             |
 | GET    | `/healthz`                | 存活探针                     | -                                     | `200 ok`（纯文本）                                                                                             |
 | GET    | `/metrics`                | Prometheus 指标              | -                                     | `agent_tasks_*` / `agent_llm_*` 文本格式                                                                       |
 | GET    | `/`                       | 单页 Demo                    | -                                     | `text/html` 页面                                                                                               |
 
-Status 取值：`pending` → `running` → `done` / `failed`
+Status 取值：`pending` → `running` → `done` / `failed`；另有非终态 `waiting_approval`（ADR-0027）：
+命中 `approval_required_tools` 的工具调用会落盘步骤级断点、让出 worker 槽位并挂起，
+人工 `POST /tasks/{id}/approve` 后回到 `pending` 并从断点续跑（已执行完的工具不重跑）。
+挂起期间 `GET /tasks/{id}` 的 `pending_approval` 字段给出 `call_id` / `tool` / 截断至 512 字节的 `arguments_preview`。
 
 并发执行数量通过 `worker_concurrency`（默认 3）弹性调节，超出部分排队（基于 SQLite WAL 事务队列削峰，`max_queue_size` 默认 10,000；`tasks(status, id)` 复合索引保证 `ClaimNext` 与 `PendingCount` 在积压时仍是索引查找而非全表扫描）。多轮对话自动基于 `max_context_tokens` 触发滑动窗口折半压缩。
 
@@ -194,6 +201,7 @@ Status 取值：`pending` → `running` → `done` / `failed`
 | `agent_tasks_submitted`             | counter   | 累计提交任务数                                                      |
 | `agent_tasks_running`               | gauge     | 当前在飞任务数（**抢占 +1，终态 -1**；上限为 `worker_concurrency`） |
 | `agent_tasks_pending`               | gauge     | 当前排队积压数（scrape 时实时读存储；未装配数据源时不输出）         |
+| `agent_tasks_waiting_approval`      | gauge     | 当前挂起等人工审批数（scrape 时实时读存储；未装配数据源时不输出）   |
 | `agent_tasks_done`                  | counter   | 累计成功完成数                                                      |
 | `agent_tasks_failed`                | counter   | 累计失败数                                                          |
 | `agent_tasks_recovered`             | counter   | 崩溃恢复重灌的 pending 任务数（回到 pending 排队，不计入 running）  |
@@ -202,9 +210,15 @@ Status 取值：`pending` → `running` → `done` / `failed`
 | `agent_llm_completion_tokens_total` | counter   | 累计消耗的 Completion Token 数                                      |
 | `agent_task_duration_seconds`       | histogram | 任务端到端耗时，`status` 标签区分 `done`/`failed`                   |
 
-不变式：`submitted - done - failed = running + pending`。`running` 恒 `<= worker_concurrency`；
-若 `running` 接近并发上限而 `pending` 持续增长，说明消费者不足而非上游卡死。
-`agent_tasks_pending` 读取失败时取 `-1`（未知），此时其余指标仍正常输出。
+不变式：`submitted - done - failed = running + pending + waiting_approval`。
+三个非终态口径互斥且穷尽：`running` 是被 worker 抢占在跑的任务，`pending` 是排队等待
+抢占的任务，`waiting_approval` 是已落盘断点、让出槽位、正在等人批复的任务（不占
+`worker_concurrency`）。`running` 恒 `<= worker_concurrency`；若 `running` 接近并发上限
+而 `pending` 持续增长，说明消费者不足而非上游卡死；若 `waiting_approval` 持续增长，
+说明瓶颈在审批侧（没人批），此时扩容 worker 只会白跑。
+
+两个实时 gauge（`agent_tasks_pending` / `agent_tasks_waiting_approval`）读取失败时取
+`-1`（未知），此时其余指标仍正常输出；数据源未装配时该指标不输出，避免暴露恒为 0 的假积压。
 
 `GET /healthz` 返回 `200 ok`，仅表示进程存活，不涉及任务状态。
 
@@ -215,6 +229,12 @@ Status 取值：`pending` → `running` → `done` / `failed`
 启动后浏览器打开 http://localhost:8080 即可提交 prompt，页面会轮询展示状态演进
 （`pending → running → done`）与最终结果。页面是零依赖单页，通过 `go:embed` 内嵌进二进制，
 无需外部文件、可离线访问。
+
+任务命中 `approval_required_tools` 时会挂起为 `waiting_approval`：页面实时弹出审批面板，
+展示工具名、`call_id` 与截断后的 `arguments_preview`，并提供「批准执行」「拒绝并让模型改道」
+「拒绝并中止任务」三个按钮；点击后携带已填的 Bearer Token 调用 `POST /tasks/{id}/approve`，
+再继续轮询直到终态。除 1s 轮询外，页面还用带鉴权头的 `fetch` 读一次 SSE 流（`EventSource` 无法携带 `Authorization` 头），
+以便在 `event: approval_required` 到达时立即弹出面板。
 
 Token 框填一次就会存进浏览器 `localStorage`，下次打开自动回填，不必每次手输。
 填的值必须与服务端 `api_auth_key` 一致，否则 `/run` 会返回 401。
@@ -230,6 +250,7 @@ go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
 - **静态架构与体积门禁**（`architecture_test.go`）：
   - **AST DAG 白名单**：用 `go/parser` 扫描全包 import 关系，严格锁死单向分层，杜绝跨层反向依赖（如 worker 严禁 import retrieval，api 严禁 import worker）；
   - **代码体积预算（Line Budget）**：强制生产 `.go` 文件 ≤ 400 行、测试文件 ≤ 800 行，多版本迭代防腐化。
+- **HITL 与断点回归**（ADR-0027）：`agent/checkpoint_test.go` 锁死「同轮 `[calculate, write_action]` 挂起续跑后 `calculate` 只执行 1 次」；`worker/checkpoint_test.go` 验证 `worker_concurrency=1` 下挂起任务让出槽位、`step=1` 断点续跑不重放已完成步骤；`api/approval_handler_test.go` 验证 10 并发批复恰好 1 个 `202`、其余 `409`。
 - **集成测试与压测实证**：`api/integration_test.go` 用 `httptest` 端到端验证 `POST /run → 轮询 → done`、SSE 流式事件与 Session 多轮交互；`api/loadtest_test.go`（32 并发 2000 提交）实测验证提交路径零丢单与亚毫秒分位延迟。
 - **Benchmark**（本机 AMD Ryzen 9 8945HX，2026-11-30 实测）：
   - `BenchmarkSubmit` ≈ 3.5 µs/op（入队提交纯开销）
@@ -289,11 +310,13 @@ agent-runtime/
 ├── api/                  # HTTP 传输层（依赖 agent、metrics、store）
 │   ├── handler.go        # REST CRUD：/run、/tasks/{id}、/healthz、/metrics
 │   ├── session_handler.go # REST 会话路由：/sessions/{id}、/sessions/{id}/messages
-│   ├── events.go         # SSE 实时事件流（event: delta / step / done）与写超时管理
+│   ├── events.go         # SSE 实时事件流（event: delta / step / done / approval_required）与写超时管理
+│   ├── approval_handler.go # POST /tasks/{id}/approve 人工审批批复（ADR-0027）
 │   ├── middleware.go     # Recover / RequestID / 令牌桶限流 / Bearer 鉴权
 │   ├── demo.go / demo.html # go:embed 零依赖离线单页 Demo
 ├── agent/                # 认知内核（ReAct 循环，支持 context 抢占与 OnUsage 累加）
 │   ├── engine.go         # Run / RunWithOptions 多步决策循环
+│   ├── checkpoint.go     # 步骤级断点、ApprovalDecision 与人工审批挂起/续跑（ADR-0027）
 │   ├── limits.go         # 单任务治理：token/工具调用预算与工具白名单（ADR-0022）
 │   ├── compactor.go      # 纯算法无逃逸滑动窗口压缩器（轮次安全截断与折叠注记）
 │   ├── trace.go          # 有界 TraceBuffer 环形缓冲与实时 TraceEvent 双轨广播
@@ -309,6 +332,8 @@ agent-runtime/
 ├── worker/               # 任务调度执行层（Worker Pool，纯化并发池）
 │   ├── pool.go           # Push-Notify 事务性抢占并发池、两阶段停机、排队排空
 │   ├── cancel.go         # POST /tasks/{id}/cancel 抢占取消（解耦 pool.go 防体积膨胀）
+│   ├── checkpoint.go     # 断点编解码、审批挂起与终态断点清理（ADR-0027）
+│   ├── trace.go          # Trace 读取/订阅入口（自 pool.go 拆出以守住 400 行预算）
 │   ├── usage.go          # Token 成本累加与持久化回写（无论任务成败均记录）
 │   ├── terminal.go       # 任务终态归因（取消/超时/预算/白名单）与治理审计（ADR-0022/0024）
 │   ├── session.go        # 会话多轮组装（历史拉取+上下文压缩）与轮次写回（防 pool.go 膨胀）
@@ -337,8 +362,10 @@ agent-runtime/
 ├── store/                # 任务状态存储（TaskStore & SessionStore 接口）
 │   ├── store.go          # 内存原子存储（默认任务存储）
 │   ├── session.go        # 内存会话与多轮消息存储
+│   ├── checkpoint.go     # 内存步骤级断点与 waiting_approval 状态机（ADR-0027）
 │   ├── sql.go            # modernc SQLite WAL 持久化、原子 CAS 抢占与崩溃补偿
-│   └── sql_session.go    # SQLite 会话与历史消息持久化（复合索引优化）
+│   ├── sql_session.go    # SQLite 会话与历史消息持久化（复合索引优化）
+│   └── sql_checkpoint.go # SQLite task_checkpoints 表、审批单事务 CAS 与断点感知恢复
 ├── llm/                  # 模型适配层（OpenAI 兼容协议封装）
 │   ├── client.go         # ChatWithTools、幂等 joinEndpoint、Usage 解析
 │   ├── retry.go          # 429/5xx 指数退避与 Retry-After 解析（请求体逐次重建）

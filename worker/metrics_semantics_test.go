@@ -112,3 +112,30 @@ func TestMetrics_RunningEqualsConcurrencyUnderBacklog(t *testing.T) {
 		t.Fatalf("pending = %d, want >= 1（另有 %d 个任务在排队）", got, submitted-1)
 	}
 }
+
+// TestMetrics_WaitingApprovalGaugeTracksSuspension 锁死审批积压 gauge 的口径
+// （ADR-0027）：任务挂起等审批时 == 1，人工批复回到 pending 后立即归 0。
+//
+// 它必须读存储而不是镜像计数：镜像一旦漏掉某条路径（批复 CAS 失败、进程
+// 重启、挂起回滚），运维会拿着一个永远非零的挂起数去追一个不存在的积压。
+func TestMetrics_WaitingApprovalGaugeTracksSuspension(t *testing.T) {
+	p, s := newApprovalPool(t, 1, &approvalChatter{})
+	ctx := context.Background()
+
+	id := s.Create("gauge check")
+	if err := p.Enqueue(id); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	waitForStatus(t, s, id, store.StatusWaitingApproval, resumeTimeout)
+	if got := gaugeValue(t, "agent_tasks_waiting_approval"); got != 1 {
+		t.Fatalf("挂起期间 waiting_approval gauge = %d, want 1", got)
+	}
+
+	if err := s.ResolveApproval(ctx, id, "call_write", `{"call_id":"call_write","approved":true}`); err != nil {
+		t.Fatalf("resolve approval: %v", err)
+	}
+	// 批复把任务切回 pending（尚未重新入队被抢占），挂起数必须立刻归零。
+	if got := gaugeValue(t, "agent_tasks_waiting_approval"); got != 0 {
+		t.Fatalf("批复后 waiting_approval gauge = %d, want 0", got)
+	}
+}

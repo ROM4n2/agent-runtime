@@ -23,6 +23,13 @@ type TerminalClassifier interface {
 	TerminalStatus() string
 }
 
+// ApprovalClassifier 由高危/有副作用工具可选实现，声明调用前需人工审批
+// （ADR-0027 决策 2）。刻意不并入 Tool 接口：那会强行要求全部既有内置工具
+// 与外部 MCP 工具改造签名，属于破坏性变更。
+type ApprovalClassifier interface {
+	RequiresApproval() bool
+}
+
 // Tool 定义了 Agent 工具必须实现的接口。
 // Execute 携带 ctx：取消/超时必须能穿透到工具执行内部（ADR-0014、ADR-0017 决策 5），
 // 否则 worker 的抢占式取消只能中断 LLM 调用，工具侧仍会跑满全程。

@@ -60,6 +60,11 @@ type Pool struct {
 	// limits 是单任务运行时治理参数（ADR-0022）：token/工具调用预算与工具白名单。
 	// 与 SetSessionHistoryLimit 同一纪律，必须在 Start 之前注入。
 	limits agent.Limits
+	// checkpoints 是可选的断点存储（ADR-0027）：未装配时退化为「无断点」旧行为，
+	// 而不是悄悄挂起一个永远无人唤醒的任务。
+	checkpoints store.CheckpointStore
+	// approvalTools 是配置层强制要求人工审批的工具名集合（决策 2 的兜底轨道）。
+	approvalTools map[string]bool
 	// model 仅用于观测属性（gen_ai.request.model），不参与调度决策。
 	model string
 }
@@ -200,9 +205,7 @@ func (p *Pool) process(id string) {
 		if r := recover(); r != nil {
 			slog.Error("worker: recovered panic", "task_id", id, "panic", r)
 			metrics.IncFailed()
-			if err := p.tasks.Complete(id, "", errors.New("internal error")); err != nil {
-				slog.Error("worker: complete after panic failed", "task_id", id, "error", err)
-			}
+			p.completeTerminal(id, "", errors.New("internal error"))
 		}
 	}()
 	// 从 p.ctx 派生：继承停机广播，同时携带可归因的取消 cause。
@@ -220,9 +223,7 @@ func (p *Pool) process(id string) {
 	if err := p.tasks.Update(id, store.StatusRunning); err != nil {
 		slog.Error("worker: update task to running failed", "task_id", id, "error", err)
 		metrics.IncFailed()
-		if err := p.tasks.Complete(id, "", errors.New("state transition failed")); err != nil {
-			slog.Error("worker: task complete failed", "task_id", id, "error", err)
-		}
+		p.completeTerminal(id, "", errors.New("state transition failed"))
 		return
 	}
 
@@ -231,9 +232,7 @@ func (p *Pool) process(id string) {
 	if err != nil {
 		slog.Error("worker: get task failed", "task_id", id, "error", err)
 		metrics.IncFailed()
-		if err := p.tasks.Complete(id, "", errors.New("task state unavailable")); err != nil {
-			slog.Error("worker: task complete failed", "task_id", id, "error", err)
-		}
+		p.completeTerminal(id, "", errors.New("task state unavailable"))
 		return
 	}
 
@@ -243,26 +242,42 @@ func (p *Pool) process(id string) {
 	// BatchSpanProcessor 会一直等不到 End 而丢样本。
 	taskCtx, taskSpan := obs.StartTask(taskCtx, id, task.SessionID, p.model)
 	defer taskSpan.End()
-	p.tracesMu.Lock()
-	if p.maxTraces > 0 && len(p.traces) >= p.maxTraces && len(p.traceOrder) > 0 {
-		oldest := p.traceOrder[0]
-		p.traceOrder = p.traceOrder[1:]
-		delete(p.traces, oldest)
-	}
-	p.traces[id] = tb
-	p.traceOrder = append(p.traceOrder, id)
-	p.tracesMu.Unlock()
+	p.registerTrace(id, tb)
 
 	history, err := p.assembleSessionMessages(taskCtx, task.SessionID, task.Prompt, "")
 	if err != nil {
 		slog.Warn("worker: assemble session messages failed", "task_id", id, "session_id", task.SessionID, "error", err)
 	}
+	// 断点续跑（ADR-0027）：有断点时用断点消息流替代会话历史，并带上审批决议。
+	resume := p.loadResumeState(taskCtx, id)
 	var usage usageAccumulator
 	res, err := agent.RunWithOptions(taskCtx, p.llm, task.Prompt, p.tools, tb.Append, agent.RunOptions{
-		HistoryMessages: history, OnDelta: tb.AppendDelta, OnUsage: usage.add, Limits: p.limits,
+		HistoryMessages:   history,
+		OnDelta:           tb.AppendDelta,
+		OnUsage:           usage.add,
+		Limits:            p.limits,
+		InitialCheckpoint: resume.checkpoint,
+		Decision:          resume.decision,
+		OnCheckpoint:      p.checkpointSink(id),
+		ApprovalTools:     p.approvalTools,
 	})
 	// 用量无论成败都要落：失败的步进同样计费（ADR-0021）。
 	p.recordUsage(id, &usage)
+
+	// 命中人工审批：落盘断点并让出 worker 槽位。绝不能走 Complete——
+	// waiting_approval 是非终态，终态只能由 Complete 写（AGENTS.md 红线）。
+	var approval *agent.ApprovalRequiredError
+	if errors.As(err, &approval) {
+		if sErr := p.handleApprovalSuspend(taskCtx, id, approval); sErr != nil {
+			slog.Error("worker: suspend for approval failed", "task_id", id, "error", sErr)
+			metrics.IncFailed() // 挂起失败只能按内部错误收敛，running gauge 由这里对称 -1
+			p.completeTerminal(id, "", errors.New("internal error"))
+			return
+		}
+		outcome = store.StatusWaitingApproval
+		return
+	}
+
 	if err != nil {
 		// 错误全文只进日志：它携带上游响应体，可能含配额、账单等内部信息。
 		// task.Error 会经 GET /tasks/{id} 原样返回给调用方，因此只存粗粒度分类。
@@ -274,9 +289,7 @@ func (p *Pool) process(id string) {
 		if dec.Governance != "" {
 			recordGovernance(id, dec.Governance, err)
 		}
-		if err := p.tasks.Complete(id, "", dec.Err); err != nil {
-			slog.Error("worker: task complete failed", "task_id", id, "error", err)
-		}
+		p.completeTerminal(id, "", dec.Err)
 		return
 	}
 
@@ -287,9 +300,7 @@ func (p *Pool) process(id string) {
 			slog.Warn("worker: record session turn failed", "task_id", id, "session_id", task.SessionID, "error", rErr)
 		}
 	}
-	if err := p.tasks.Complete(id, res, nil); err != nil {
-		slog.Error("worker: task complete failed", "task_id", id, "error", err)
-	}
+	p.completeTerminal(id, res, nil)
 }
 
 // terminalOutcome 把终态决策映射成 metrics 的 status 标签。
@@ -326,47 +337,6 @@ func (p *Pool) Enqueue(id string) error {
 	default:
 	}
 	return nil
-}
-
-// Trace 返回指定任务已记录的步骤快照。若任务不存在或尚未记录 trace，返回 nil。
-func (p *Pool) Trace(id string) []agent.TraceStep {
-	p.tracesMu.Lock()
-	defer p.tracesMu.Unlock()
-
-	tb, ok := p.traces[id]
-	if !ok || tb == nil {
-		return nil
-	}
-	return tb.Snapshot()
-}
-
-// Subscribe 订阅指定任务的增量 TraceStep（供 SSE 流式推送）。
-// 返回当前快照、增量通道、退订函数与是否命中；任务尚未被 worker 领单时 ok=false，
-// 调用方可退化为轮询等待任务进入 running。
-func (p *Pool) Subscribe(id string) (snapshot []agent.TraceStep, events <-chan agent.TraceStep, cancel func(), ok bool) {
-	p.tracesMu.Lock()
-	tb := p.traces[id]
-	p.tracesMu.Unlock()
-
-	if tb == nil {
-		return nil, nil, func() {}, false
-	}
-	snapshot, events, cancel = tb.Subscribe()
-	return snapshot, events, cancel, true
-}
-
-// SubscribeEvents 订阅指定任务的步骤快照与后续实时事件流（含逐字增量文本与步骤记录）。
-// 供 SSE 端点推送 event: delta 与 event: step。任务未领单时 ok=false。
-func (p *Pool) SubscribeEvents(id string) (snapshot []agent.TraceStep, events <-chan agent.TraceEvent, cancel func(), ok bool) {
-	p.tracesMu.Lock()
-	tb := p.traces[id]
-	p.tracesMu.Unlock()
-
-	if tb == nil {
-		return nil, nil, func() {}, false
-	}
-	snapshot, events, cancel = tb.SubscribeEvents()
-	return snapshot, events, cancel, true
 }
 
 // EnqueueWait 阻塞式入队，用于崩溃恢复时重灌 pending 积压：

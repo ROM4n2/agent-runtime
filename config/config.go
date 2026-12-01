@@ -39,6 +39,8 @@ type Config struct {
 	MaxTaskTokens int
 	MaxToolCalls  int
 	ToolAllowlist string
+	// ApprovalRequiredTools 是强制人工审批的工具名（逗号分隔，ADR-0027）。空 = 不强制。
+	ApprovalRequiredTools string
 
 	// 可观测（ADR-0023）：Endpoint 空 = 关闭；SampleRatio 仅当显式配置时
 	// 生效（0 是合法的「不采样」，因此不能把零值当未配置）。
@@ -51,20 +53,7 @@ type Config struct {
 // AllowedTools 把逗号分隔白名单拆成去空白、去空项的切片。
 // 空串返回 nil（= 不启用白名单），与 agent.Limits 的零值语义一致。
 func (c Config) AllowedTools() []string {
-	if strings.TrimSpace(c.ToolAllowlist) == "" {
-		return nil
-	}
-	parts := strings.Split(c.ToolAllowlist, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if name := strings.TrimSpace(p); name != "" {
-			out = append(out, name)
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+	return splitCSV(c.ToolAllowlist)
 }
 
 // defaultPath 是约定俗成的配置文件位置，相对进程工作目录。
@@ -194,28 +183,29 @@ func Load(path string) (Config, error) {
 		otelServiceName = "agent-runtime"
 	}
 	return Config{
-		DeepSeekAPIKey:      firstNonEmpty(os.Getenv("DEEPSEEK_API_KEY"), fileCfg.DeepSeekAPIKey),
-		APIAuthKey:          firstNonEmpty(os.Getenv("API_AUTH_KEY"), fileCfg.APIAuthKey),
-		DbPath:              firstNonEmpty(os.Getenv("DB_PATH"), fileCfg.DbPath),
-		TaskTimeoutSeconds:  timeoutSec,
-		EmbedBaseURL:        firstNonEmpty(os.Getenv("EMBED_BASE_URL"), fileCfg.EmbedBaseURL),
-		EmbedAPIKey:         firstNonEmpty(os.Getenv("EMBED_API_KEY"), fileCfg.EmbedAPIKey),
-		EmbedModel:          firstNonEmpty(os.Getenv("EMBED_MODEL"), fileCfg.EmbedModel),
-		EmbedDim:            embedDim,
-		Model:               firstNonEmpty(os.Getenv("MODEL"), fileCfg.Model),
-		MaxQueueSize:        maxQueueSize,
-		WorkerConcurrency:   workerConcurrency,
-		MaxContextTokens:    maxContextTokens,
-		SessionHistoryLimit: sessionHistoryLimit,
-		PprofAddr:           firstNonEmpty(os.Getenv("PPROF_ADDR"), fileCfg.PprofAddr),
-		TrustedProxies:      firstNonEmpty(os.Getenv("TRUSTED_PROXIES"), fileCfg.TrustedProxies),
-		MaxTaskTokens:       maxTaskTokens,
-		MaxToolCalls:        maxToolCalls,
-		ToolAllowlist:       firstNonEmpty(os.Getenv("TOOL_ALLOWLIST"), fileCfg.ToolAllowlist),
-		OTelEndpoint:        firstNonEmpty(os.Getenv("OTEL_ENDPOINT"), fileCfg.OTelEndpoint),
-		OTelServiceName:     otelServiceName,
-		OTelSampleRatio:     otelRatio,
-		otelSampleSet:       sampleSet,
+		DeepSeekAPIKey:        firstNonEmpty(os.Getenv("DEEPSEEK_API_KEY"), fileCfg.DeepSeekAPIKey),
+		APIAuthKey:            firstNonEmpty(os.Getenv("API_AUTH_KEY"), fileCfg.APIAuthKey),
+		DbPath:                firstNonEmpty(os.Getenv("DB_PATH"), fileCfg.DbPath),
+		TaskTimeoutSeconds:    timeoutSec,
+		EmbedBaseURL:          firstNonEmpty(os.Getenv("EMBED_BASE_URL"), fileCfg.EmbedBaseURL),
+		EmbedAPIKey:           firstNonEmpty(os.Getenv("EMBED_API_KEY"), fileCfg.EmbedAPIKey),
+		EmbedModel:            firstNonEmpty(os.Getenv("EMBED_MODEL"), fileCfg.EmbedModel),
+		EmbedDim:              embedDim,
+		Model:                 firstNonEmpty(os.Getenv("MODEL"), fileCfg.Model),
+		MaxQueueSize:          maxQueueSize,
+		WorkerConcurrency:     workerConcurrency,
+		MaxContextTokens:      maxContextTokens,
+		SessionHistoryLimit:   sessionHistoryLimit,
+		PprofAddr:             firstNonEmpty(os.Getenv("PPROF_ADDR"), fileCfg.PprofAddr),
+		TrustedProxies:        firstNonEmpty(os.Getenv("TRUSTED_PROXIES"), fileCfg.TrustedProxies),
+		MaxTaskTokens:         maxTaskTokens,
+		MaxToolCalls:          maxToolCalls,
+		ToolAllowlist:         firstNonEmpty(os.Getenv("TOOL_ALLOWLIST"), fileCfg.ToolAllowlist),
+		ApprovalRequiredTools: firstNonEmpty(os.Getenv("APPROVAL_REQUIRED_TOOLS"), fileCfg.ApprovalRequiredTools),
+		OTelEndpoint:          firstNonEmpty(os.Getenv("OTEL_ENDPOINT"), fileCfg.OTelEndpoint),
+		OTelServiceName:       otelServiceName,
+		OTelSampleRatio:       otelRatio,
+		otelSampleSet:         sampleSet,
 	}, nil
 }
 
@@ -349,6 +339,8 @@ func loadFile(path string) (Config, error) {
 			cfg.MaxToolCalls = n
 		case "tool_allowlist":
 			cfg.ToolAllowlist = value
+		case "approval_required_tools":
+			cfg.ApprovalRequiredTools = value
 		case "otel_endpoint":
 			cfg.OTelEndpoint = value
 		case "otel_service_name":
@@ -364,7 +356,7 @@ func loadFile(path string) (Config, error) {
 			cfg.OTelSampleRatio = v
 			cfg.otelSampleSet = true
 		default:
-			return cfg, fmt.Errorf("config: %s:%d 未知配置项 %q（只支持 deepseek_api_key、api_auth_key、db_path、task_timeout_seconds、embed_base_url、embed_api_key、embed_model、embed_dim、model、max_queue_size、worker_concurrency、max_context_tokens、session_history_limit、pprof_addr、max_task_tokens、max_tool_calls、tool_allowlist、otel_endpoint、otel_service_name、otel_sample_ratio）", path, lineNo, key)
+			return cfg, fmt.Errorf("config: %s:%d 未知配置项 %q（只支持 deepseek_api_key、api_auth_key、db_path、task_timeout_seconds、embed_base_url、embed_api_key、embed_model、embed_dim、model、max_queue_size、worker_concurrency、max_context_tokens、session_history_limit、pprof_addr、max_task_tokens、max_tool_calls、tool_allowlist、approval_required_tools、otel_endpoint、otel_service_name、otel_sample_ratio）", path, lineNo, key)
 		}
 	}
 	if err := sc.Err(); err != nil {

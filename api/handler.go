@@ -83,6 +83,8 @@ func (h *Handler) Routes() *http.ServeMux {
 	mux.Handle("GET /tasks/{id}", wrap(http.HandlerFunc(h.HandleGet)))
 	// 主动抢占取消（用户点击「停止生成」）与 SSE 实时步进推送。
 	mux.Handle("POST /tasks/{id}/cancel", wrap(http.HandlerFunc(h.HandleCancel)))
+	// 人工审批批复（ADR-0027）：命中高危工具的任务挂起在此端点等人工裁决。
+	mux.Handle("POST /tasks/{id}/approve", wrap(http.HandlerFunc(h.HandleApprove)))
 	mux.Handle("GET /tasks/{id}/events", wrap(http.HandlerFunc(h.HandleEvents)))
 	// 会话状态机与多轮消息查询
 	mux.Handle("GET /sessions/{id}", wrap(http.HandlerFunc(h.HandleGetSession)))
@@ -199,21 +201,28 @@ func (h *Handler) HandleGet(w http.ResponseWriter, r *http.Request) {
 // 持久进 task.error 并回显给其他客户端。
 const maxCancelReasonLen = 64
 
-// sanitizeCancelReason 只保留字母/数字/下划线/中划线与点，过滤换行等控制字符；
-// 全部非法时回落为 "user_aborted"。
+// sanitizeCancelReason 复用 sanitizeText 的口径，全部非法时回落为 "user_aborted"。
 func sanitizeCancelReason(in string) string {
+	if s := sanitizeText(in, maxCancelReasonLen); s != "" {
+		return s
+	}
+	return "user_aborted"
+}
+
+// sanitizeText 只保留字母/数字/下划线/中划线与点，过滤换行等控制字符，并按 max 字节截断。
+//
+// 取消原因与审批理由共用同一口径：两者都会被持久化，并可能经日志、
+// 会话消息或模型上下文二次流转，控制字符会污染这些出口。
+func sanitizeText(in string, max int) string {
 	in = strings.TrimSpace(in)
 	var b strings.Builder
 	for _, r := range in {
-		if b.Len() >= maxCancelReasonLen {
+		if b.Len() >= max {
 			break
 		}
 		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '.' {
 			b.WriteRune(r)
 		}
-	}
-	if b.Len() == 0 {
-		return "user_aborted"
 	}
 	return b.String()
 }

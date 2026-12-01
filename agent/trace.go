@@ -28,6 +28,9 @@ const (
 	KindToolResult = "tool_result"
 	KindFinal      = "final"
 	KindError      = "error"
+	// KindApprovalRequired 标记「本次调用被人工审批拦截」（ADR-0027 决策 6）：
+	// SSE 据此下发 event: approval_required，客户端不必等终态就能弹审批框。
+	KindApprovalRequired = "approval_required"
 )
 
 const MaxTraceSteps = 32

@@ -41,6 +41,10 @@ func classifyTerminal(taskCtx context.Context, err error) terminalDecision {
 		return terminalDecision{Err: errors.New("budget exceeded"), Governance: "budget_exceeded"}
 	case errors.Is(err, agent.ErrToolNotAllowed):
 		return terminalDecision{Err: errors.New("tool not allowed"), Governance: "tool_not_allowed"}
+	case errors.Is(err, agent.ErrApprovalRejected):
+		// 人工拒绝且要求中止（ADR-0027 决策 4）：对外只留粗粒度分类，
+		// 审批理由不进 Task（它可能含审批人备注等内部上下文）。
+		termErr = errors.New("approval rejected")
 	case strings.Contains(err.Error(), "max steps"):
 		termErr = errors.New("max steps exceeded")
 	case errors.As(err, &tc) && tc.TerminalStatus() != "":

@@ -206,6 +206,11 @@ func runWithArgs(args []string) int {
 	metrics.SetPendingSource(func(ctx context.Context) (int64, error) {
 		return s.PendingCount(ctx)
 	})
+	// agent_tasks_waiting_approval 走同一条路径：scrape 时实时读挂起审批数；
+	// 后端不支持审批统计时干脆不装配，避免暴露恒为 0 的假挂起数。
+	if ac, ok := s.(store.ApprovalCounter); ok {
+		metrics.SetWaitingApprovalSource(ac.WaitingApprovalCount)
+	}
 
 	// 单次任务 LLM 调用上限：可配置，缺省 30s（远比原 60s 短，避免慢上游长期占住 worker）。
 	taskTimeout := time.Duration(conf.TaskTimeoutSeconds) * time.Second
@@ -228,6 +233,12 @@ func runWithArgs(args []string) int {
 	if ss, ok := s.(store.SessionStore); ok {
 		p.SetSessionStore(ss)
 	}
+	// 断点与人工审批（ADR-0027）：与 SetLimits 同一纪律，Start 之前完成装配。
+	// 内存 store 同样实现 CheckpointStore，因此两种后端都能挂起/续跑。
+	if cps, ok := s.(store.CheckpointStore); ok {
+		p.SetCheckpointStore(cps)
+	}
+	p.SetApprovalTools(conf.ApprovalTools())
 	// search_docs 进 pool：必须在 Start 前注册，worker 消费任务时才看得到工具 spec。
 	p.RegisterTool(retrieval.SearchTool(idx, f.corpusDir))
 	// 外部 MCP 工具同样必须在 Start 前注册；装配顺序固定。

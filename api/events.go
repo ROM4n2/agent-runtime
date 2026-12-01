@@ -73,6 +73,22 @@ func (h *Handler) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	h.streamEvents(w, flusher, id, task, r.Context())
 }
 
+// replayTrace 用快照补齐已发送位置之后的步骤，返回新的已发送计数。
+// 慢消费者或「先订阅后取快照」的窗口都可能漏帧，快照补齐是终态对账的唯一兜底。
+func (h *Handler) replayTrace(w http.ResponseWriter, flusher http.Flusher, id string, sent int) int {
+	if h.runner == nil {
+		return sent
+	}
+	snapshot := h.runner.Trace(id)
+	for sent < len(snapshot) {
+		if err := writeSSE(w, flusher, "step", snapshot[sent]); err != nil {
+			return sent
+		}
+		sent++
+	}
+	return sent
+}
+
 func (h *Handler) streamEvents(w http.ResponseWriter, flusher http.Flusher, id string, task store.Task, ctx context.Context) {
 	var (
 		events      <-chan agent.TraceEvent
@@ -105,15 +121,15 @@ func (h *Handler) streamEvents(w http.ResponseWriter, flusher http.Flusher, id s
 
 	// 任务已终态：回放记录后立即收尾，不建立长连接。
 	if isTerminalStatus(task.Status) {
-		if h.runner != nil {
-			snapshot := h.runner.Trace(id)
-			for _, s := range snapshot {
-				if err := writeSSE(w, flusher, "step", s); err != nil {
-					return
-				}
-			}
-		}
+		h.replayTrace(w, flusher, id, 0)
 		_ = writeSSE(w, flusher, "done", task)
+		return
+	}
+	// 任务正在等人工审批：回放步骤后直接下发审批帧并断开。
+	// 挂到批复为止不是「更实时」而是白占长连接——人工批复可能几小时后才发生。
+	if task.Status == store.StatusWaitingApproval {
+		h.replayTrace(w, flusher, id, 0)
+		_ = writeSSE(w, flusher, "approval_required", task)
 		return
 	}
 
@@ -164,6 +180,15 @@ func (h *Handler) streamEvents(w http.ResponseWriter, flusher http.Flusher, id s
 				subscribe()
 			}
 
+			// 挂起等人工审批：补齐可能被丢弃的步骤后下发审批帧并收尾。
+			// 状态机以 store 为准而不是以 trace 事件为准——trace 事件可能早于
+			// 事务提交到达，只看事件会让客户端拿到尚未落库的审批上下文。
+			if t.Status == store.StatusWaitingApproval {
+				sent = h.replayTrace(w, flusher, id, sent)
+				_ = writeSSE(w, flusher, "approval_required", t)
+				return
+			}
+
 			if !isTerminalStatus(t.Status) {
 				continue
 			}
@@ -190,15 +215,7 @@ func (h *Handler) streamEvents(w http.ResponseWriter, flusher http.Flusher, id s
 					break drain
 				}
 			}
-			if h.runner != nil {
-				snapshot := h.runner.Trace(id)
-				for sent < len(snapshot) {
-					if err := writeSSE(w, flusher, "step", snapshot[sent]); err != nil {
-						return
-					}
-					sent++
-				}
-			}
+			sent = h.replayTrace(w, flusher, id, sent)
 			_ = writeSSE(w, flusher, "done", t)
 			return
 		}

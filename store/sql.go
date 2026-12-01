@@ -86,6 +86,11 @@ func NewSQLStore(path string) (*SQLStore, error) {
 		db.Close()
 		return nil, err
 	}
+	// 步骤级断点表（ADR-0027）：与会话表同批初始化，确保任何版本组合都能开机自愈。
+	if err := initCheckpointSchema(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &SQLStore{db: db, path: path}, nil
 }
 
@@ -189,6 +194,9 @@ func (s *SQLStore) Get(id string) (Task, error) {
 	if err != nil {
 		return Task{}, err
 	}
+	if t.Status == StatusWaitingApproval {
+		s.attachPendingApproval(&t)
+	}
 	return t, nil
 }
 
@@ -252,9 +260,9 @@ func (s *SQLStore) Delete(id string) error {
 }
 
 // RecoverTasks 实现掉电/被 Kill 后的启动补偿：
-//   - 所有 pending 按自增主键升序返回，由 main 重新灌入 worker 队列；
-//   - 所有 running 是上次进程非正常死亡的「幽灵任务」，批量标定 failed，
-//     避免客户端永久轮询到一个永远不变的状态。
+//   - 所有 pending 按 id 升序返回，由 main 重新灌入 worker 队列；
+//   - 所有 running 是上次进程非正常死亡的「幽灵任务」：有可续跑断点的回 pending
+//     从断点续跑（ADR-0027），无断点的标定为 failed，避免客户端永久轮询一个不变的状态。
 //
 // 两步在同一事务内完成：要么全部补偿成功，要么全部回滚。
 func (s *SQLStore) RecoverTasks(ctx context.Context) ([]string, int, error) {
@@ -286,22 +294,17 @@ func (s *SQLStore) RecoverTasks(ctx context.Context) ([]string, int, error) {
 	}
 	rows.Close()
 
-	res, err := tx.ExecContext(ctx,
-		"UPDATE tasks SET status = ?, error = ? WHERE status = ?",
-		StatusFailed, ErrMsgServerRestart, StatusRunning,
-	)
+	// 有断点的僵尸任务回到 pending 续跑，其余标 failed（ADR-0027 决策 6）。
+	resumed, failed, err := recoverRunningTasks(ctx, tx)
 	if err != nil {
 		return nil, 0, err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return nil, 0, err
-	}
+	pending = mergeSortedPending(pending, resumed)
 
 	if err := tx.Commit(); err != nil {
 		return nil, 0, err
 	}
-	return pending, int(n), nil
+	return pending, failed, nil
 }
 
 // RecordUsage 记录该任务消耗的上游 Token 数；id 不存在返回 ErrNotFound。

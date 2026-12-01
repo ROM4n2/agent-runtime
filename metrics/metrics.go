@@ -33,20 +33,26 @@ var (
 	budgetExceeded prometheus.Counter
 	toolDenied     prometheus.Counter
 
+	// 人工审批流（ADR-0027）：请求数刻画高危调用频次，决议数按 approve/reject 分标签。
+	approvalRequests  prometheus.Counter
+	approvalDecisions *prometheus.CounterVec
+	suspended         prometheus.Counter
+
 	// 任务端到端耗时，按终态分标签。直方图而不是平均值：p95 长尾才是
 	// 排障与容量规划真正需要的信号。
 	taskDuration *prometheus.HistogramVec
 
-	// pendingSource 由装配层注入（见 SetPendingSource），在 scrape 时刻回调
-	// 取积压数。用回调而不是让 metrics import store：架构 AST 白名单里
-	// metrics 的允许 import 集为空，反向依赖会直接让架构门禁失败。
-	pendingSource atomic.Pointer[pendingSourceFunc]
+	// pendingSource / waitingApprovalSource 由装配层注入（见 Set*Source），
+	// 在 scrape 时刻回调取数。用回调而不是让 metrics import store：架构 AST
+	// 白名单里 metrics 的允许 import 集为空，反向依赖会直接让架构门禁失败。
+	pendingSource         atomic.Pointer[countSourceFunc]
+	waitingApprovalSource atomic.Pointer[countSourceFunc]
 
 	registry = prometheus.NewRegistry()
 )
 
-// pendingSourceFunc 返回当前 pending 任务数；存储故障时返回 error。
-type pendingSourceFunc = func(context.Context) (int64, error)
+// countSourceFunc 在 scrape 时刻返回某一非终态的任务数；存储故障时返回 error。
+type countSourceFunc = func(context.Context) (int64, error)
 
 func init() {
 	submitted = prometheus.NewCounter(prometheus.CounterOpts{
@@ -79,25 +85,48 @@ func init() {
 	toolDenied = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "agent_governance_tool_denied_total", Help: "Tasks terminated by tool allowlist denial",
 	})
+	approvalRequests = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "agent_approval_requests_total", Help: "Tool calls suspended for human approval",
+	})
+	approvalDecisions = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "agent_approval_decisions_total", Help: "Human approval decisions, labeled by outcome",
+	}, []string{"decision"})
+	suspended = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "agent_tasks_suspended_total", Help: "Tasks suspended awaiting human approval",
+	})
 	taskDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "agent_task_duration_seconds",
 		Help:    "End-to-end task duration in seconds, labeled by terminal outcome",
 		Buckets: []float64{0.1, 0.5, 1, 2, 5, 10, 30, 60, 120},
 	}, []string{"status"})
 
+	// 两个「当前数量」gauge 都走 scrape 时刻的实时 Collector：维护镜像计数
+	// 迟早与存储状态机漂移，而漂移的积压/挂起数比没有更误导人。
 	registry.MustRegister(submitted, running, done, failed, recovered,
 		retries, promptTokens, completionTokens, budgetExceeded, toolDenied,
-		taskDuration, pendingCollector{})
+		approvalRequests, approvalDecisions, suspended, taskDuration,
+		liveGaugeCollector{desc: pendingDesc, source: &pendingSource},
+		liveGaugeCollector{desc: waitingApprovalDesc, source: &waitingApprovalSource})
 }
 
 // SetPendingSource 注入 pending 任务数的数据来源；传 nil 表示本进程不度量积压
 // （例如 -index / -eval 子命令不跑 worker，暴露一个恒为 0 的 gauge 只会误导排障）。
-func SetPendingSource(fn pendingSourceFunc) {
+func SetPendingSource(fn countSourceFunc) {
 	if fn == nil {
 		pendingSource.Store(nil)
 		return
 	}
 	pendingSource.Store(&fn)
+}
+
+// SetWaitingApprovalSource 注入「挂起等人工审批」任务数的数据来源（ADR-0027）。
+// 传 nil 的语义与 SetPendingSource 完全一致：不度量就不输出，避免恒为 0 的假挂起数。
+func SetWaitingApprovalSource(fn countSourceFunc) {
+	if fn == nil {
+		waitingApprovalSource.Store(nil)
+		return
+	}
+	waitingApprovalSource.Store(&fn)
 }
 
 // IncSubmitted 在任务创建时调用。
@@ -148,6 +177,29 @@ func IncBudgetExceeded() { budgetExceeded.Inc() }
 // IncToolDenied 在任务因工具不在白名单而终止时调用（ADR-0022）。
 func IncToolDenied() { toolDenied.Inc() }
 
+// IncApprovalRequested 在任务因等待人工审批而挂起时调用（ADR-0027 决策 1）。
+//
+// 挂起即让出 worker 槽位：在飞数 -1，与 IncDone/IncFailed 严格对称。
+// 若漏掉这一步，3 个待审批任务就能把 agent_tasks_running 永久钉在并发上限，
+// 排障者会看到「并发打满但 CPU 空闲」的假象。
+//
+// 挂起数本身不在这里自增：agent_tasks_waiting_approval 由 scrape 时刻实时
+// 读存储得出（见 SetWaitingApprovalSource），这里再镜像一份只会产生两套真相。
+func IncApprovalRequested() {
+	approvalRequests.Inc()
+	suspended.Inc()
+	running.Dec()
+}
+
+// IncApprovalDecision 记录一次人工决议，decision 取 "approve" | "reject"。
+// 决议数 - 请求数 = 仍在等人批复的积压，是审批流是否成为瓶颈的直接信号。
+func IncApprovalDecision(decision string) {
+	if decision == "" {
+		decision = "unknown"
+	}
+	approvalDecisions.WithLabelValues(decision).Inc()
+}
+
 // ObserveTaskDuration 记录一次任务端到端耗时（秒），status 取 done/failed 等终态。
 func ObserveTaskDuration(status string, seconds float64) {
 	if status == "" {
@@ -161,19 +213,27 @@ func Handler() http.Handler {
 	return promhttp.HandlerFor(registry, promhttp.HandlerOpts{})
 }
 
-// pendingCollector 把 pending source 包装成 Prometheus Collector：
+// liveGaugeCollector 把一个装配层注入的计数回调包成 Prometheus Collector：
 // source 未装配时完全不输出该指标；source 报错时输出 -1（未知），
 // 既让告警可写，又不让整页 scrape 500 丢掉其余信号。
-type pendingCollector struct{}
+type liveGaugeCollector struct {
+	desc   *prometheus.Desc
+	source *atomic.Pointer[countSourceFunc]
+}
 
-var pendingDesc = prometheus.NewDesc(
-	"agent_tasks_pending", "Tasks waiting in the queue", nil, nil,
+var (
+	pendingDesc = prometheus.NewDesc(
+		"agent_tasks_pending", "Tasks waiting in the queue", nil, nil,
+	)
+	waitingApprovalDesc = prometheus.NewDesc(
+		"agent_tasks_waiting_approval", "Tasks currently waiting for human approval", nil, nil,
+	)
 )
 
-func (pendingCollector) Describe(ch chan<- *prometheus.Desc) { ch <- pendingDesc }
+func (c liveGaugeCollector) Describe(ch chan<- *prometheus.Desc) { ch <- c.desc }
 
-func (pendingCollector) Collect(ch chan<- prometheus.Metric) {
-	fn := pendingSource.Load()
+func (c liveGaugeCollector) Collect(ch chan<- prometheus.Metric) {
+	fn := c.source.Load()
 	if fn == nil {
 		return
 	}
@@ -185,5 +245,5 @@ func (pendingCollector) Collect(ch chan<- prometheus.Metric) {
 	if n, err := (*fn)(ctx); err == nil {
 		val = float64(n)
 	}
-	ch <- prometheus.MustNewConstMetric(pendingDesc, prometheus.GaugeValue, val)
+	ch <- prometheus.MustNewConstMetric(c.desc, prometheus.GaugeValue, val)
 }
