@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"agent-runtime/agent/tool"
+	"agent-runtime/llm"
 )
 
 func TestServe_InitializeListCallAndErrors(t *testing.T) {
@@ -103,5 +105,71 @@ func TestServe_ParseErrorStillResponds(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"code":-32700`) {
 		t.Fatalf("parse error response = %s", out.String())
+	}
+}
+
+// blockingTool 永远阻塞到 ctx 结束，用于验证 tools/call 的单次执行兜底超时。
+type blockingTool struct{}
+
+func (blockingTool) Spec() llm.Tool {
+	return llm.Tool{Type: "function", Function: llm.FunctionSpec{Name: "block_forever"}}
+}
+
+func (blockingTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+// TestToolTimeoutDefault 钉住运维可感知的默认兜底值：静默放大/删除它等于把
+// 「工具卡死永久占用服务端」放回生产路径（改动须同步 ADR-0026）。
+func TestToolTimeoutDefault(t *testing.T) {
+	if ToolTimeout != 60*time.Second {
+		t.Fatalf("ToolTimeout 默认值 = %v, want 60s", ToolTimeout)
+	}
+}
+
+// TestServer_ToolExecutionTimeout 锁定 tools/call 的 deadline 兜底：
+// 去掉修复后阻塞工具会拖到父 ctx（5s）才返回，elapsed>2s 使用例转红而非挂死。
+func TestServer_ToolExecutionTimeout(t *testing.T) {
+	old := ToolTimeout
+	ToolTimeout = 100 * time.Millisecond
+	defer func() { ToolTimeout = old }()
+
+	reg := tool.NewRegistry()
+	reg.Register(blockingTool{})
+
+	input := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"block_forever","arguments":{}}}` + "\n"
+	var out bytes.Buffer
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	if err := NewServer(reg).Serve(ctx, strings.NewReader(input), &out); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("工具执行兜底未生效：耗时 %v > 2s", elapsed)
+	}
+	var res callResult
+	decodeResult(t, strings.TrimSpace(out.String()), &res)
+	if !res.IsError {
+		t.Fatalf("超时应返回 isError=true，got %+v", res)
+	}
+}
+
+// TestServe_ZeroValueServer 锁定零值 Server 不再 panic：
+// s.Registry 为 nil 时 tools/list 必须回落到默认工具集而不是空指针解引用。
+func TestServe_ZeroValueServer(t *testing.T) {
+	var s Server
+	var out bytes.Buffer
+	if err := s.Serve(context.Background(), strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n"), &out); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	var list struct {
+		Tools []ToolInfo `json:"tools"`
+	}
+	decodeResult(t, strings.TrimSpace(out.String()), &list)
+	if len(list.Tools) < 2 {
+		t.Fatalf("零值 Server tools=%d, want >=2（默认注册表）", len(list.Tools))
 	}
 }

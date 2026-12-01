@@ -19,7 +19,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -49,7 +48,10 @@ func runWithArgs(args []string) int {
 	// 该分支不加载 config / 不校验 API key，任何客户端都能独立拉起。
 	if f.mcpServer {
 		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
-		if err := mcp.NewServer(tool.DefaultRegistry()).Serve(context.Background(), os.Stdin, os.Stdout); err != nil {
+		// 用 signal ctx 让 Ctrl+C/SIGTERM 能中断 Serve 循环；工具执行超时由 mcp.ToolTimeout 兜底。
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := mcp.NewServer(tool.DefaultRegistry()).Serve(ctx, os.Stdin, os.Stdout); err != nil && !errors.Is(err, context.Canceled) {
 			fmt.Fprintf(os.Stderr, "mcp server: %v\n", err)
 			return 1
 		}
@@ -118,12 +120,15 @@ func runWithArgs(args []string) int {
 	// 外部 MCP 工具在池启动前注入；连接生命周期跟随主 ctx（停机时子进程被杀）。
 	var mcpClient *mcp.Client
 	if f.mcpUpstream != "" {
-		parts := strings.Fields(f.mcpUpstream)
+		parts, err := mcp.SplitCommandLine(f.mcpUpstream)
+		if err != nil {
+			slog.Error("parse -mcp-upstream", slog.Any("error", err))
+			return 2
+		}
 		if len(parts) == 0 {
 			slog.Error("-mcp-upstream 为空")
 			return 2
 		}
-		var err error
 		mcpClient, err = mcp.StartWithStderr(ctx, os.Stderr, parts[0], parts[1:]...)
 		if err != nil {
 			slog.Error("start MCP upstream", slog.Any("error", err))
