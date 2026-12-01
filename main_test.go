@@ -591,3 +591,65 @@ func TestMCPUpstreamHandshakeBounded(t *testing.T) {
 			elapsed, mcp.HandshakeTimeout)
 	}
 }
+
+// TestRunWithArgs_MCPUpstreamQuotedPathWithSpaces 锁定 main.go 的接线：-mcp-upstream
+// 含空格的路径必须经 SplitCommandLine 正确解析并真正拉起子进程。若回退到 strings.Fields，
+// 路径被拆坏、命令瞬时失败，elapsed < HandshakeTimeout 使本用例转红。
+func TestRunWithArgs_MCPUpstreamQuotedPathWithSpaces(t *testing.T) {
+	withDefaultLogger(t)
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	spacedDir := filepath.Join(t.TempDir(), "dir with space")
+	if err := os.MkdirAll(spacedDir, 0o755); err != nil {
+		t.Fatalf("mkdir spaced dir: %v", err)
+	}
+	spacedExe := filepath.Join(spacedDir, filepath.Base(exe))
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatalf("read self exe: %v", err)
+	}
+	if err := os.WriteFile(spacedExe, data, 0o755); err != nil {
+		t.Fatalf("write spaced exe: %v", err)
+	}
+
+	old := mcp.HandshakeTimeout
+	mcp.HandshakeTimeout = 300 * time.Millisecond
+	defer func() { mcp.HandshakeTimeout = old }()
+
+	t.Setenv("DEEPSEEK_API_KEY", "test-key")
+	t.Setenv("API_AUTH_KEY", "test-auth")
+	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "quoted.db"))
+	t.Setenv(mcpSleepHelperEnv, "1")
+
+	quote := `"`
+	spec := quote + spacedExe + quote + " -test.run=TestMCPUpstreamSleepHelper"
+	start := time.Now()
+	code := runWithArgs([]string{"-mcp-upstream", spec})
+	elapsed := time.Since(start)
+
+	if code != 1 {
+		t.Fatalf("runWithArgs(含空格路径上游) = %d, want 1（握手失败显式退出）", code)
+	}
+	if elapsed < mcp.HandshakeTimeout {
+		t.Fatalf("含空格路径未被正确解析/拉起：耗时 %v < 限时 %v（回退 strings.Fields 会在此转红）", elapsed, mcp.HandshakeTimeout)
+	}
+	if elapsed > mcp.HandshakeTimeout+5*time.Second {
+		t.Fatalf("握手耗时 %v 远超限时 %v：deadline 未生效", elapsed, mcp.HandshakeTimeout)
+	}
+}
+
+// TestServeMCP_CancelledContextIsCleanExit 锁定 -mcp-server 接线：ctx 取消属正常停机，
+// serveMCP 必须返回 0 而不是当成启动错误（覆盖 Note4 的信号中断映射路径）。
+func TestServeMCP_CancelledContextIsCleanExit(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var out bytes.Buffer
+	// 输入一行：Serve 在每次 Scan 之后检查 ctx.Done，已取消即返回 context.Canceled。
+	code := serveMCP(ctx, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"), &out)
+	if code != 0 {
+		t.Fatalf("取消应为正常停机返回 0，got %d", code)
+	}
+}

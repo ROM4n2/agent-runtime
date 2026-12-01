@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,6 +32,16 @@ func main() {
 // 接线层（-index/-eval 早退出顺序、语料口径、退出码）才能脱离进程被断言。
 func run() int {
 	return runWithArgs(os.Args[1:])
+}
+
+// serveMCP 跑 MCP stdio 服务端循环。ctx 取消（Ctrl+C/SIGTERM）属正常停机，
+// 不当作启动错误；其余错误返回退出码 1。
+func serveMCP(ctx context.Context, in io.Reader, out io.Writer) int {
+	if err := mcp.NewServer(tool.DefaultRegistry()).Serve(ctx, in, out); err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintf(os.Stderr, "mcp server: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 // runWithArgs 按解析结果执行：两个子命令的早退出优先于一切重装配与 LLM 密钥校验。
@@ -51,11 +62,7 @@ func runWithArgs(args []string) int {
 		// 用 signal ctx 让 Ctrl+C/SIGTERM 能中断 Serve 循环；工具执行超时由 mcp.ToolTimeout 兜底。
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		if err := mcp.NewServer(tool.DefaultRegistry()).Serve(ctx, os.Stdin, os.Stdout); err != nil && !errors.Is(err, context.Canceled) {
-			fmt.Fprintf(os.Stderr, "mcp server: %v\n", err)
-			return 1
-		}
-		return 0
+		return serveMCP(ctx, os.Stdin, os.Stdout)
 	}
 
 	// 配置来源：进程环境 > 项目根 .env（仅填充未设置项）> config.yaml。
