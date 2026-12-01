@@ -31,6 +31,8 @@ handoff-agent-api.md
 config.yaml
 config.yml
 config.local.yaml
+# 例外：GitHub Issue 模板的 config.yml 不是敏感配置，需要入库
+!.github/ISSUE_TEMPLATE/config.yml
 .env.*
 *.env
 *.secret

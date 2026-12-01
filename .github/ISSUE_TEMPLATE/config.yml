@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全漏洞（请勿公开披露）
+    url: https://github.com/ROM4n2/agent-runtime/security/advisories/new
+    about: 通过 GitHub Security Advisories 私下报告安全问题
