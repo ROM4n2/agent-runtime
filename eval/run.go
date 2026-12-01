@@ -77,6 +77,19 @@ type TaskResult struct {
 	// 下标同源）。明细表「命中 span」列的数据源（ADR-0018 决策 4）。
 	CitedSpans [][2]int
 	CitedDocs  []string
+	// RawAnswer / ToolTrace 是离线复核证据（ADR-0022 补记）：原始最终回答 +
+	// 工具调用序列（名称/参数/结果，均来源 trace，已按 MaxTraceDetail 截断）。
+	RawAnswer string
+	ToolTrace []ToolCallEvidence
+}
+
+// ToolCallEvidence 是单次工具调用的可复核快照：名称、参数、结果。
+// 参数/结果来自 TraceStep.Detail（agent.MaxTraceDetail 截断）。CallID 仅用于配对结果。
+type ToolCallEvidence struct {
+	Name   string
+	Args   string
+	Result string
+	CallID string
 }
 
 // Report 是一组评测的完整产物：逐任务明细 + 组级分布 + 环境。
@@ -330,7 +343,30 @@ func runOnce(ctx context.Context, cfg RunConfig, chatter agent.Chatter, reg *too
 		CompletionTokens: resCompletionTokens,
 		CitedSpans:       g.CitedSpans,
 		CitedDocs:        g.CitedDocs,
+		RawAnswer:        answer,
+		ToolTrace:        toolCallEvidence(trace),
 	}, nil
+}
+
+// toolCallEvidence 按 trace 顺序抽取工具调用证据：KindToolCall 记名称+参数，
+// KindToolResult 按 CallID 回填结果。参数/结果已由 TraceBuffer 截断到 MaxTraceDetail。
+func toolCallEvidence(trace []agent.TraceStep) []ToolCallEvidence {
+	out := make([]ToolCallEvidence, 0)
+	byCall := make(map[string]int)
+	for _, s := range trace {
+		switch s.Kind {
+		case agent.KindToolCall:
+			out = append(out, ToolCallEvidence{Name: s.Tool, Args: s.Detail, CallID: s.CallID})
+			if s.CallID != "" {
+				byCall[s.CallID] = len(out) - 1
+			}
+		case agent.KindToolResult:
+			if i, ok := byCall[s.CallID]; ok && s.CallID != "" {
+				out[i].Result = s.Detail
+			}
+		}
+	}
+	return out
 }
 
 // reportStepCount 统一报表的「步数」口径：

@@ -256,8 +256,8 @@ go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
   `expect_answer` 就是 prompt 要求包含的时区名，a021 的期望串
   `division by zero` 也已在 prompt 里给出——这几题的答案判据近乎恒真，
   实际约束主要来自 `expect_tools`；
-- 证据 JSON 只落 TaskID / Success / 延迟 / token，不含原始回答与工具调用参数，
-  第三方无法离线复核轨迹；
+- （2026-12-01 起）证据 JSON 逐任务明细已含 `RawAnswer` 与 `ToolTrace`（工具名/参数/结果），
+  第三方可离线复核轨迹；仍缺的是任务集本身的强度（见上一条），需改题后重跑核定；
 - 报表自身的结论节仍标注「待人工判定」。因此 1.00 应读作「当前任务集、单次 N=3
   运行下的通过率」，不是模型泛化能力的结论。
 

@@ -42,3 +42,8 @@ GOWORK=off go test ./eval/ -run 'TestRun_AgentGroupEndToEnd|TestGradeAgent' -cou
   `TemplateVersion` 与 `Model`（报表「环境」节已记录）。
 - 答案片段匹配区分大小写与空白；模型措辞变化可能造成 false negative，
   需在报表「首错 Top3」里观察 `wrong-answer` 比例后调整断言。
+- 证据可复核性（2026-12-01 起）：报表 JSON 逐任务明细新增 `RawAnswer` 与
+  `ToolTrace`（工具名/参数/结果），第三方可离线复核轨迹；此前只有计数。
+  任务集本身的局限仍在：25 题中 13 题仅需 `calculate`、部分 `expect_answer`
+  与 prompt 重合（如 a002 的时区名）——这些需改题 + 真实模型复跑 + HITL 核定，
+  属后续独立变更，未在本次证据强化中处理。

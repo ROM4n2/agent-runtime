@@ -249,3 +249,54 @@ func TestRegistryAgentHasNoSearchTool(t *testing.T) {
 		}
 	}
 }
+
+// TestRun_AgentGroupCapturesEvidence 锁定 ④：每次运行的明细必须带原始回答与工具调用参数，
+// 并进入机器可读 JSON；否则第三方只能看到计数、无法离线复核轨迹。
+func TestRun_AgentGroupCapturesEvidence(t *testing.T) {
+	set := writeTaskSet(t, `[{"id":"ev1","kind":"agent","prompt":"计算 2+3","expect_tools":["calculate"],"expect_answer":["5"],"max_steps":2}]`)
+	out := t.TempDir()
+	report, err := Run(context.Background(), RunConfig{
+		SetPath:         set,
+		CorpusDir:       ".",
+		Group:           GroupAgent,
+		Repeat:          1,
+		OutDir:          out,
+		TemplateVersion: "eval-template-v1",
+		Chatter:         agentEvalChatter{},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(report.TaskResults) == 0 {
+		t.Fatal("no task results")
+	}
+	tr := report.TaskResults[0]
+	if strings.TrimSpace(tr.RawAnswer) == "" {
+		t.Fatalf("RawAnswer empty (④ not captured): %+v", tr)
+	}
+	if len(tr.ToolTrace) == 0 {
+		t.Fatalf("ToolTrace empty (④ not captured): %+v", tr)
+	}
+	foundArgs := false
+	for _, e := range tr.ToolTrace {
+		if e.Name != "" && e.Args != "" {
+			foundArgs = true
+		}
+	}
+	if !foundArgs {
+		t.Fatalf("ToolTrace missing name/args: %+v", tr.ToolTrace)
+	}
+	p, err := report.WriteJSON(out)
+	if err != nil {
+		t.Fatalf("WriteJSON: %v", err)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("read json: %v", err)
+	}
+	for _, key := range []string{"RawAnswer", "ToolTrace", "Args"} {
+		if !strings.Contains(string(b), key) {
+			t.Fatalf("JSON report missing evidence field %q", key)
+		}
+	}
+}
