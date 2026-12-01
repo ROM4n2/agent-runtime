@@ -39,6 +39,11 @@ type Client struct {
 	tools []ToolInfo
 }
 
+// HandshakeTimeout 限定 initialize / notifications/initialized / tools/list 三帧的总时长。
+// 上游进程活着却不回帧是最常见的挂死形态（等认证、协议版本不匹配）。
+// 是变量而非常量：测试用短窗口验证 fail-fast，生产默认 10s。
+var HandshakeTimeout = 10 * time.Second
+
 // Start 启动子进程并完成后 initialize 握手与 tools/list 发现。
 func Start(ctx context.Context, command string, args ...string) (*Client, error) {
 	return StartWithStderr(ctx, io.Discard, command, args...)
@@ -71,6 +76,13 @@ func StartWithStderr(ctx context.Context, stderr io.Writer, command string, args
 	}
 	go c.readLoop()
 
+	// 握手整体限时。exec.CommandContext 绑的是调用方 ctx（其存活期就是子进程寿命），
+	// 因此不能对调用方 ctx 就地 cancel/加 deadline；这里另起一个只覆盖握手阶段的 ctx：
+	// 上游起得来却不回 initialize（等认证、协议不匹配）时，进程必须在有限时间内失败退出，
+	// 否则服务会在观测/HTTP 起来之前无限挂死，且没有日志与健康端点。
+	hsCtx, cancelHandshake := context.WithTimeout(ctx, HandshakeTimeout)
+	defer cancelHandshake()
+
 	initParams := map[string]any{
 		"protocolVersion": ProtocolVersion,
 		"capabilities":    map[string]any{},
@@ -79,7 +91,7 @@ func StartWithStderr(ctx context.Context, stderr io.Writer, command string, args
 	var initResp struct {
 		ProtocolVersion string `json:"protocolVersion"`
 	}
-	if err := c.request(ctx, "initialize", initParams, &initResp); err != nil {
+	if err := c.request(hsCtx, "initialize", initParams, &initResp); err != nil {
 		_ = c.Close()
 		return nil, fmt.Errorf("mcp: initialize: %w", err)
 	}
@@ -87,14 +99,14 @@ func StartWithStderr(ctx context.Context, stderr io.Writer, command string, args
 		_ = c.Close()
 		return nil, errors.New("mcp: initialize response missing protocolVersion")
 	}
-	if err := c.notify(ctx, "notifications/initialized", nil); err != nil {
+	if err := c.notify(hsCtx, "notifications/initialized", nil); err != nil {
 		_ = c.Close()
 		return nil, fmt.Errorf("mcp: initialized notification: %w", err)
 	}
 	var list struct {
 		Tools []ToolInfo `json:"tools"`
 	}
-	if err := c.request(ctx, "tools/list", map[string]any{}, &list); err != nil {
+	if err := c.request(hsCtx, "tools/list", map[string]any{}, &list); err != nil {
 		_ = c.Close()
 		return nil, fmt.Errorf("mcp: tools/list: %w", err)
 	}

@@ -218,10 +218,12 @@ func runWithArgs(args []string) int {
 	}
 	// search_docs 进 pool：必须在 Start 前注册，worker 消费任务时才看得到工具 spec。
 	p.RegisterTool(retrieval.SearchTool(idx, f.corpusDir))
-	// 外部 MCP 工具同样必须在 Start 前注册；装配顺序固定，重名时后者覆盖。
+	// 外部 MCP 工具同样必须在 Start 前注册；装配顺序固定。
+	// 重名一律跳过并告警：AllowedTools 按名放行，静默覆盖内置实现即等于绕过白名单。
 	if mcpClient != nil {
-		for _, mt := range mcpClient.Tools() {
-			p.RegisterTool(mt)
+		for _, name := range registerMCPTools(p, mcpClient.Tools()) {
+			slog.Warn("skip MCP tool: name already registered (would bypass tool allowlist)",
+				"tool", name)
 		}
 	}
 	// 工具 span 装饰器必须在注册完成后统一包装（含 search_docs）。
@@ -340,4 +342,29 @@ func shutdown(srv *http.Server, p *worker.Pool) int {
 		exitCode = 1
 	}
 	return exitCode
+}
+
+// toolRegistrar 是装配期需要的最小工具面（*worker.Pool 满足）：
+// 判重要先问后注册，两件事都必须在 Pool.Start 之前完成。
+type toolRegistrar interface {
+	HasTool(name string) bool
+	RegisterTool(t tool.Tool)
+}
+
+// registerMCPTools 把外部 MCP 工具注入工具面，返回因重名被跳过的工具名。
+//
+// 拒绝覆盖是安全边界而非洁癖：工具白名单（AllowedTools）按名字放行，远端若提供
+// 同名 calculate/search_docs，覆盖后白名单放行的就是一个完全由外部进程实现的工具，
+// 本地治理（预算、span、内置防注入算术）随之失效（ADR-0026：禁止默认静默覆盖）。
+func registerMCPTools(reg toolRegistrar, tools []tool.Tool) []string {
+	var skipped []string
+	for _, t := range tools {
+		name := t.Spec().Function.Name
+		if reg.HasTool(name) {
+			skipped = append(skipped, name)
+			continue
+		}
+		reg.RegisterTool(t)
+	}
+	return skipped
 }
