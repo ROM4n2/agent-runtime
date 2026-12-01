@@ -89,8 +89,7 @@ func (r *runner) restoreFromCheckpoint() error {
 	if len(cp.PendingCalls) == 0 {
 		return nil
 	}
-	r.pending = cp.PendingCalls
-	if err := r.resumePending(); err != nil {
+	if err := r.resumePending(cp.PendingCalls); err != nil {
 		return err
 	}
 	// 回调的 Step 表示「下一轮」，与主循环里一轮完成后的口径一致；
@@ -102,9 +101,8 @@ func (r *runner) restoreFromCheckpoint() error {
 
 // resumePending 消费断点里的待执行调用：首个调用按人工决定处理，
 // 其余仍逐个走白名单与审批检查——一轮可以有多个高危工具，不能只拦第一个。
-func (r *runner) resumePending() error {
-	calls := r.pending
-	r.pending = nil
+func (r *runner) resumePending(pending []llm.ToolCall) error {
+	calls := pending
 	if len(calls) == 0 {
 		return nil
 	}

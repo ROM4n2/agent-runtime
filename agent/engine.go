@@ -82,7 +82,6 @@ type runner struct {
 	opts    RunOptions
 	// turns 是喂回上游的消息流，也是断点快照的主体。
 	turns       []llm.Message
-	pending     []llm.ToolCall
 	step        int
 	totalTokens int
 	toolCalls   int
