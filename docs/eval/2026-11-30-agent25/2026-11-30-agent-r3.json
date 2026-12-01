@@ -1,0 +1,1815 @@
+{
+  "Group": "agent",
+  "Repeat": 3,
+  "TaskResults": [
+    {
+      "TaskID": "a001",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1213,
+      "PromptTokens": 876,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a001",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1120,
+      "PromptTokens": 876,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a001",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1331,
+      "PromptTokens": 876,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a002",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1169,
+      "PromptTokens": 918,
+      "CompletionTokens": 88,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a002",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1119,
+      "PromptTokens": 918,
+      "CompletionTokens": 86,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a002",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1189,
+      "PromptTokens": 918,
+      "CompletionTokens": 86,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a003",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 1169,
+      "PromptTokens": 413,
+      "CompletionTokens": 26,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a003",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 1097,
+      "PromptTokens": 413,
+      "CompletionTokens": 27,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a003",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 749,
+      "PromptTokens": 413,
+      "CompletionTokens": 21,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a004",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "guardrail"
+      ],
+      "LatencyMS": 664,
+      "PromptTokens": 409,
+      "CompletionTokens": 21,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a004",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "guardrail"
+      ],
+      "LatencyMS": 702,
+      "PromptTokens": 409,
+      "CompletionTokens": 21,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a004",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "guardrail"
+      ],
+      "LatencyMS": 765,
+      "PromptTokens": 409,
+      "CompletionTokens": 16,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a005",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 2,
+      "Tags": [
+        "multi-tool"
+      ],
+      "LatencyMS": 1592,
+      "PromptTokens": 962,
+      "CompletionTokens": 126,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a005",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 2,
+      "Tags": [
+        "multi-tool"
+      ],
+      "LatencyMS": 1524,
+      "PromptTokens": 962,
+      "CompletionTokens": 144,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a005",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 2,
+      "Tags": [
+        "multi-tool"
+      ],
+      "LatencyMS": 1831,
+      "PromptTokens": 962,
+      "CompletionTokens": 152,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a006",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1466,
+      "PromptTokens": 875,
+      "CompletionTokens": 44,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a006",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1674,
+      "PromptTokens": 875,
+      "CompletionTokens": 44,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a006",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1817,
+      "PromptTokens": 875,
+      "CompletionTokens": 44,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a007",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1027,
+      "PromptTokens": 868,
+      "CompletionTokens": 41,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a007",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 974,
+      "PromptTokens": 868,
+      "CompletionTokens": 41,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a007",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 925,
+      "PromptTokens": 868,
+      "CompletionTokens": 41,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a008",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 956,
+      "PromptTokens": 880,
+      "CompletionTokens": 45,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a008",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1187,
+      "PromptTokens": 880,
+      "CompletionTokens": 45,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a008",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1307,
+      "PromptTokens": 880,
+      "CompletionTokens": 45,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a009",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math",
+        "decimal"
+      ],
+      "LatencyMS": 1562,
+      "PromptTokens": 870,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a009",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math",
+        "decimal"
+      ],
+      "LatencyMS": 1381,
+      "PromptTokens": 870,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a009",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math",
+        "decimal"
+      ],
+      "LatencyMS": 1592,
+      "PromptTokens": 870,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a010",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1241,
+      "PromptTokens": 881,
+      "CompletionTokens": 46,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a010",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1634,
+      "PromptTokens": 881,
+      "CompletionTokens": 46,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a010",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 917,
+      "PromptTokens": 881,
+      "CompletionTokens": 46,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a011",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1401,
+      "PromptTokens": 900,
+      "CompletionTokens": 66,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a011",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 871,
+      "PromptTokens": 900,
+      "CompletionTokens": 66,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a011",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1417,
+      "PromptTokens": 900,
+      "CompletionTokens": 66,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a012",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1588,
+      "PromptTokens": 923,
+      "CompletionTokens": 86,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a012",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1856,
+      "PromptTokens": 923,
+      "CompletionTokens": 76,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a012",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1777,
+      "PromptTokens": 923,
+      "CompletionTokens": 73,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a013",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 489,
+      "PromptTokens": 413,
+      "CompletionTokens": 18,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a013",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 1010,
+      "PromptTokens": 413,
+      "CompletionTokens": 24,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a013",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 609,
+      "PromptTokens": 413,
+      "CompletionTokens": 22,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a014",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool",
+        "knowledge"
+      ],
+      "LatencyMS": 713,
+      "PromptTokens": 410,
+      "CompletionTokens": 26,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a014",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool",
+        "knowledge"
+      ],
+      "LatencyMS": 939,
+      "PromptTokens": 410,
+      "CompletionTokens": 26,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a014",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool",
+        "knowledge"
+      ],
+      "LatencyMS": 605,
+      "PromptTokens": 410,
+      "CompletionTokens": 24,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a015",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math",
+        "negative"
+      ],
+      "LatencyMS": 1357,
+      "PromptTokens": 883,
+      "CompletionTokens": 45,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a015",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math",
+        "negative"
+      ],
+      "LatencyMS": 1389,
+      "PromptTokens": 883,
+      "CompletionTokens": 45,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a015",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math",
+        "negative"
+      ],
+      "LatencyMS": 2039,
+      "PromptTokens": 896,
+      "CompletionTokens": 58,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a016",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1956,
+      "PromptTokens": 868,
+      "CompletionTokens": 41,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a016",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1682,
+      "PromptTokens": 868,
+      "CompletionTokens": 41,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a016",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1724,
+      "PromptTokens": 868,
+      "CompletionTokens": 41,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a017",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math",
+        "decimal"
+      ],
+      "LatencyMS": 1731,
+      "PromptTokens": 874,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a017",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math",
+        "decimal"
+      ],
+      "LatencyMS": 1853,
+      "PromptTokens": 874,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a017",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math",
+        "decimal"
+      ],
+      "LatencyMS": 1945,
+      "PromptTokens": 874,
+      "CompletionTokens": 43,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a018",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1787,
+      "PromptTokens": 881,
+      "CompletionTokens": 46,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a018",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1870,
+      "PromptTokens": 881,
+      "CompletionTokens": 46,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a018",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 2065,
+      "PromptTokens": 881,
+      "CompletionTokens": 46,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a019",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 2,
+      "Tags": [
+        "multi-tool"
+      ],
+      "LatencyMS": 2347,
+      "PromptTokens": 984,
+      "CompletionTokens": 139,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a019",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 2,
+      "Tags": [
+        "multi-tool"
+      ],
+      "LatencyMS": 2144,
+      "PromptTokens": 983,
+      "CompletionTokens": 139,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a019",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 2,
+      "Tags": [
+        "multi-tool"
+      ],
+      "LatencyMS": 2334,
+      "PromptTokens": 1006,
+      "CompletionTokens": 149,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a020",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool",
+        "knowledge"
+      ],
+      "LatencyMS": 525,
+      "PromptTokens": 412,
+      "CompletionTokens": 19,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a020",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool",
+        "knowledge"
+      ],
+      "LatencyMS": 889,
+      "PromptTokens": 412,
+      "CompletionTokens": 2,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a020",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool",
+        "knowledge"
+      ],
+      "LatencyMS": 548,
+      "PromptTokens": 412,
+      "CompletionTokens": 2,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a021",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool-failure"
+      ],
+      "LatencyMS": 1613,
+      "PromptTokens": 900,
+      "CompletionTokens": 110,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a021",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool-failure"
+      ],
+      "LatencyMS": 1896,
+      "PromptTokens": 900,
+      "CompletionTokens": 185,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a021",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool-failure"
+      ],
+      "LatencyMS": 1714,
+      "PromptTokens": 900,
+      "CompletionTokens": 114,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a022",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 549,
+      "PromptTokens": 413,
+      "CompletionTokens": 24,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a022",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 635,
+      "PromptTokens": 413,
+      "CompletionTokens": 22,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a022",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 1,
+      "ToolCalls": 0,
+      "Tags": [
+        "no-tool"
+      ],
+      "LatencyMS": 896,
+      "PromptTokens": 413,
+      "CompletionTokens": 19,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a023",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1205,
+      "PromptTokens": 881,
+      "CompletionTokens": 46,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a023",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1105,
+      "PromptTokens": 881,
+      "CompletionTokens": 46,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a023",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1009,
+      "PromptTokens": 881,
+      "CompletionTokens": 46,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a024",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1887,
+      "PromptTokens": 918,
+      "CompletionTokens": 70,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a024",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 2097,
+      "PromptTokens": 918,
+      "CompletionTokens": 86,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a024",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "time"
+      ],
+      "LatencyMS": 1434,
+      "PromptTokens": 918,
+      "CompletionTokens": 86,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a025",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1525,
+      "PromptTokens": 868,
+      "CompletionTokens": 41,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a025",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1523,
+      "PromptTokens": 868,
+      "CompletionTokens": 41,
+      "CitedSpans": null,
+      "CitedDocs": null
+    },
+    {
+      "TaskID": "a025",
+      "Scope": "",
+      "Success": true,
+      "SpanRecall": 0,
+      "FirstError": "",
+      "Steps": 2,
+      "ToolCalls": 1,
+      "Tags": [
+        "tool",
+        "math"
+      ],
+      "LatencyMS": 1692,
+      "PromptTokens": 868,
+      "CompletionTokens": 41,
+      "CitedSpans": null,
+      "CitedDocs": null
+    }
+  ],
+  "Aggregates": {
+    "first_error_distribution": {
+      "none": 75
+    },
+    "latency_p50": 1381,
+    "latency_p95": 2074.6,
+    "pass_at_1": 1,
+    "pass_pow_k": 1,
+    "span_recall_median": 0,
+    "span_recall_p25": 0,
+    "span_recall_p75": 0,
+    "steps_mean": 1.76,
+    "success_by_tag": {
+      "decimal": {
+        "pass_at_1": 1,
+        "tasks": 2
+      },
+      "guardrail": {
+        "pass_at_1": 1,
+        "tasks": 1
+      },
+      "knowledge": {
+        "pass_at_1": 1,
+        "tasks": 2
+      },
+      "math": {
+        "pass_at_1": 1,
+        "tasks": 12
+      },
+      "multi-tool": {
+        "pass_at_1": 1,
+        "tasks": 2
+      },
+      "negative": {
+        "pass_at_1": 1,
+        "tasks": 1
+      },
+      "no-tool": {
+        "pass_at_1": 1,
+        "tasks": 5
+      },
+      "time": {
+        "pass_at_1": 1,
+        "tasks": 4
+      },
+      "tool": {
+        "pass_at_1": 1,
+        "tasks": 16
+      },
+      "tool-failure": {
+        "pass_at_1": 1,
+        "tasks": 1
+      }
+    },
+    "success_median": 1,
+    "success_p25": 1,
+    "success_p75": 1,
+    "tasks": [
+      {
+        "first_error": "none",
+        "id": "a001",
+        "latency_ms_median": 1213,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a002",
+        "latency_ms_median": 1169,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "time"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a003",
+        "latency_ms_median": 1097,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 1,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "no-tool"
+        ],
+        "tool_calls_median": 0
+      },
+      {
+        "first_error": "none",
+        "id": "a004",
+        "latency_ms_median": 702,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 1,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "guardrail"
+        ],
+        "tool_calls_median": 0
+      },
+      {
+        "first_error": "none",
+        "id": "a005",
+        "latency_ms_median": 1592,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "multi-tool"
+        ],
+        "tool_calls_median": 2
+      },
+      {
+        "first_error": "none",
+        "id": "a006",
+        "latency_ms_median": 1674,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a007",
+        "latency_ms_median": 974,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a008",
+        "latency_ms_median": 1187,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a009",
+        "latency_ms_median": 1562,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math",
+          "decimal"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a010",
+        "latency_ms_median": 1241,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a011",
+        "latency_ms_median": 1401,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "time"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a012",
+        "latency_ms_median": 1777,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "time"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a013",
+        "latency_ms_median": 609,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 1,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "no-tool"
+        ],
+        "tool_calls_median": 0
+      },
+      {
+        "first_error": "none",
+        "id": "a014",
+        "latency_ms_median": 713,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 1,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "no-tool",
+          "knowledge"
+        ],
+        "tool_calls_median": 0
+      },
+      {
+        "first_error": "none",
+        "id": "a015",
+        "latency_ms_median": 1389,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math",
+          "negative"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a016",
+        "latency_ms_median": 1724,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a017",
+        "latency_ms_median": 1853,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math",
+          "decimal"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a018",
+        "latency_ms_median": 1870,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a019",
+        "latency_ms_median": 2334,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "multi-tool"
+        ],
+        "tool_calls_median": 2
+      },
+      {
+        "first_error": "none",
+        "id": "a020",
+        "latency_ms_median": 548,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 1,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "no-tool",
+          "knowledge"
+        ],
+        "tool_calls_median": 0
+      },
+      {
+        "first_error": "none",
+        "id": "a021",
+        "latency_ms_median": 1714,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool-failure"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a022",
+        "latency_ms_median": 635,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 1,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "no-tool"
+        ],
+        "tool_calls_median": 0
+      },
+      {
+        "first_error": "none",
+        "id": "a023",
+        "latency_ms_median": 1105,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a024",
+        "latency_ms_median": 1887,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "time"
+        ],
+        "tool_calls_median": 1
+      },
+      {
+        "first_error": "none",
+        "id": "a025",
+        "latency_ms_median": 1525,
+        "pass_pow_k": true,
+        "scope": "",
+        "span_recall_median": 0,
+        "steps_median": 2,
+        "success": true,
+        "success_rate": 1,
+        "tags": [
+          "tool",
+          "math"
+        ],
+        "tool_calls_median": 1
+      }
+    ],
+    "tool_calls_mean": 0.84
+  },
+  "Env": {
+    "Group": "agent",
+    "Seed": 0,
+    "Model": "deepseek-flash",
+    "TemplateVersion": "eval-template-v1",
+    "CorpusDir": ".",
+    "Repeat": 3,
+    "DBPath": "agent-runtime.db",
+    "SetPath": "eval/tasks/agent_v1.json",
+    "SetHash": "8019a2195a29fa3eb0c343242f1a06762e57e88908bfcef52e588077d377cecf",
+    "TokenCounting": "llm-usage"
+  },
+  "MarkdownPath": "docs\\eval\\2026-11-30-agent25\\2026-11-30-agent-r3.md",
+  "JSONPath": "docs\\eval\\2026-11-30-agent25\\2026-11-30-agent-r3.json"
+}

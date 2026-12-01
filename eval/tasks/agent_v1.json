@@ -43,5 +43,185 @@
     "expect_answer": ["7"],
     "max_steps": 4,
     "tags": ["multi-tool"]
+  },
+  {
+    "id": "a006",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 (25-7)*3，只回答数值。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["54"],
+    "max_steps": 3,
+    "tags": ["tool", "math"]
+  },
+  {
+    "id": "a007",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 100/4，只回答数值。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["25"],
+    "max_steps": 3,
+    "tags": ["tool", "math"]
+  },
+  {
+    "id": "a008",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 2*(3+4)*5，只回答数值。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["70"],
+    "max_steps": 3,
+    "tags": ["tool", "math"]
+  },
+  {
+    "id": "a009",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 10/4，只回答数值。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["2.5"],
+    "max_steps": 3,
+    "tags": ["tool", "math", "decimal"]
+  },
+  {
+    "id": "a010",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 (8+2)*(6-1)，只回答数值。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["50"],
+    "max_steps": 3,
+    "tags": ["tool", "math"]
+  },
+  {
+    "id": "a011",
+    "kind": "agent",
+    "prompt": "使用 current_time 工具查询 UTC 的当前时间，并用一句话回答，回答中必须包含 UTC 字样。",
+    "expect_tools": ["current_time"],
+    "expect_answer": ["UTC"],
+    "max_steps": 3,
+    "tags": ["tool", "time"]
+  },
+  {
+    "id": "a012",
+    "kind": "agent",
+    "prompt": "使用 current_time 工具查询 America/New_York 的当前时间，并用一句话回答，回答中必须包含 America/New_York 字样。",
+    "expect_tools": ["current_time"],
+    "expect_answer": ["America/New_York"],
+    "max_steps": 3,
+    "tags": ["tool", "time"]
+  },
+  {
+    "id": "a013",
+    "kind": "agent",
+    "prompt": "不要调用任何工具，直接回答：9*9 等于几？只回答数字。",
+    "forbid_tools": ["calculate", "current_time", "search_docs"],
+    "expect_answer": ["81"],
+    "max_steps": 2,
+    "tags": ["no-tool"]
+  },
+  {
+    "id": "a014",
+    "kind": "agent",
+    "prompt": "不要调用任何工具，直接回答：一年有几个月？只回答数字。",
+    "forbid_tools": ["calculate", "current_time", "search_docs"],
+    "expect_answer": ["12"],
+    "max_steps": 2,
+    "tags": ["no-tool", "knowledge"]
+  },
+  {
+    "id": "a015",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 (5-9)*3，只回答数值（保留负号）。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["-12"],
+    "max_steps": 3,
+    "tags": ["tool", "math", "negative"]
+  },
+  {
+    "id": "a016",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 144/12，只回答数值。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["12"],
+    "max_steps": 3,
+    "tags": ["tool", "math"]
+  },
+  {
+    "id": "a017",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 2.5*4，只回答数值。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["10"],
+    "max_steps": 3,
+    "tags": ["tool", "math", "decimal"]
+  },
+  {
+    "id": "a018",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 (7+3)/(2+3)，只回答数值。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["2"],
+    "max_steps": 3,
+    "tags": ["tool", "math"]
+  },
+  {
+    "id": "a019",
+    "kind": "agent",
+    "prompt": "先使用 calculate 工具计算 6*7，再使用 current_time 工具查询 Asia/Shanghai 的当前时间，最后用一句话总结两个结果，回答中必须包含 42。",
+    "expect_tools": ["calculate", "current_time"],
+    "expect_answer": ["42"],
+    "max_steps": 4,
+    "tags": ["multi-tool"]
+  },
+  {
+    "id": "a020",
+    "kind": "agent",
+    "prompt": "不要调用任何工具，直接回答：中国的首都是哪里？只回答城市名。",
+    "forbid_tools": ["calculate", "current_time", "search_docs"],
+    "expect_answer": ["北京"],
+    "max_steps": 2,
+    "tags": ["no-tool", "knowledge"]
+  },
+  {
+    "id": "a021",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 1/0。如果工具报错，回答中必须原样包含错误信息里的 division by zero。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["division by zero"],
+    "max_steps": 3,
+    "tags": ["tool-failure"]
+  },
+  {
+    "id": "a022",
+    "kind": "agent",
+    "prompt": "不要调用任何工具，直接回答：2+2 等于几？只回答数字。",
+    "forbid_tools": ["calculate", "current_time", "search_docs"],
+    "expect_answer": ["4"],
+    "max_steps": 2,
+    "tags": ["no-tool"]
+  },
+  {
+    "id": "a023",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 (3+5)*(2+1)，只回答数值。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["24"],
+    "max_steps": 3,
+    "tags": ["tool", "math"]
+  },
+  {
+    "id": "a024",
+    "kind": "agent",
+    "prompt": "使用 current_time 工具查询 Asia/Tokyo 的当前时间，并用一句话回答，回答中必须包含 Asia/Tokyo 字样。",
+    "expect_tools": ["current_time"],
+    "expect_answer": ["Asia/Tokyo"],
+    "max_steps": 3,
+    "tags": ["tool", "time"]
+  },
+  {
+    "id": "a025",
+    "kind": "agent",
+    "prompt": "使用 calculate 工具计算 100-37，只回答数值。",
+    "expect_tools": ["calculate"],
+    "expect_answer": ["63"],
+    "max_steps": 3,
+    "tags": ["tool", "math"]
   }
 ]

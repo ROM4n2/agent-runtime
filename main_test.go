@@ -1,13 +1,16 @@
 package main
 
 import (
+	"agent-runtime/agent/tool"
 	"agent-runtime/config"
 	"agent-runtime/llm"
+	"agent-runtime/mcp"
 	"agent-runtime/store"
 	"agent-runtime/worker"
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -497,5 +500,94 @@ func TestParseFlags_ModelDefault(t *testing.T) {
 	}
 	if f2.eval.model != "custom" {
 		t.Errorf("f2.eval.model = %q, want \"custom\"", f2.eval.model)
+	}
+}
+
+// fakeToolRegistrar 承载装配层判重的单元断言：不依赖真实 Pool，
+// HasTool 模拟池内已有工具集，RegisterTool 只记录最终注册顺序。
+type fakeToolRegistrar struct {
+	existing   map[string]bool
+	registered []string
+}
+
+func (f *fakeToolRegistrar) HasTool(name string) bool { return f.existing[name] }
+
+func (f *fakeToolRegistrar) RegisterTool(t tool.Tool) {
+	f.registered = append(f.registered, t.Spec().Function.Name)
+}
+
+// namedTool 只让名字参与判重；Execute 在装配阶段不该被调用。
+type namedTool struct{ name string }
+
+func (n namedTool) Spec() llm.Tool {
+	return llm.Tool{Type: "function", Function: llm.FunctionSpec{Name: n.name}}
+}
+
+func (n namedTool) Execute(context.Context, json.RawMessage) (string, error) {
+	return "", fmt.Errorf("namedTool(%s).Execute called during registration", n.name)
+}
+
+// TestRegisterMCPToolsSkipsConflicts 锁定 ADR-0026：外部工具不得静默顶替已注册工具。
+// AllowedTools 按名放行，同名远端工具一旦覆盖内置实现（如 calculate），白名单即失效。
+func TestRegisterMCPToolsSkipsConflicts(t *testing.T) {
+	reg := &fakeToolRegistrar{existing: map[string]bool{"calculate": true}}
+	tools := []tool.Tool{namedTool{"calculate"}, namedTool{"brand_new"}, namedTool{"search_docs"}}
+
+	skipped := registerMCPTools(reg, tools)
+
+	if len(skipped) != 1 || skipped[0] != "calculate" {
+		t.Fatalf("skipped = %v, want [calculate]（重名必须跳过并回报）", skipped)
+	}
+	if got, want := strings.Join(reg.registered, ","), "brand_new,search_docs"; got != want {
+		t.Fatalf("registered = %v, want %v（冲突项不注册，其余保持顺序）", reg.registered, want)
+	}
+}
+
+const mcpSleepHelperEnv = "AGENT_RUNTIME_TEST_MCP_HANDSHAKE_SLEEP"
+
+// TestMCPUpstreamSleepHelper 仅在被父用例以 helper 方式拉起时睡眠：模拟一个进程起得来、
+// 但永远不回 initialize 的 MCP server（等认证、协议不匹配）。
+func TestMCPUpstreamSleepHelper(t *testing.T) {
+	if os.Getenv(mcpSleepHelperEnv) != "1" {
+		return // 正常全量跑时什么都不做；不用 t.Skip，避免虚增 skipped 计数
+	}
+	time.Sleep(30 * time.Second)
+}
+
+// TestMCPUpstreamHandshakeBounded 锁定 fail-fast 契约：握手没有 deadline 时，
+// 服务会在 obs/HTTP 起来之前无限挂死——没有日志、没有健康端点，只能等 SIGTERM。
+func TestMCPUpstreamHandshakeBounded(t *testing.T) {
+	withDefaultLogger(t)
+	// 默认限时是运维可感知的契约（ADR-0026 补记写着 10s）：静默放大它等于把
+	// 「启动挂死」重新放回生产路径，所以在这里钉住数值而不是只测「有没有超时」。
+	if got := mcp.HandshakeTimeout; got != 10*time.Second {
+		t.Fatalf("mcp.HandshakeTimeout 默认值 = %v, want 10s（改动必须同步 ADR-0026 补记）", got)
+	}
+	old := mcp.HandshakeTimeout
+	mcp.HandshakeTimeout = 300 * time.Millisecond
+	defer func() { mcp.HandshakeTimeout = old }()
+
+	t.Setenv("DEEPSEEK_API_KEY", "test-key")
+	t.Setenv("API_AUTH_KEY", "test-auth")
+	t.Setenv("DB_PATH", filepath.Join(t.TempDir(), "handshake.db"))
+	t.Setenv(mcpSleepHelperEnv, "1")
+
+	start := time.Now()
+	code := runWithArgs([]string{"-mcp-upstream", os.Args[0] + " -test.run=TestMCPUpstreamSleepHelper"})
+	elapsed := time.Since(start)
+
+	if code != 1 {
+		t.Fatalf("runWithArgs(永不响应的上游) = %d, want 1（握手失败必须显式退出）", code)
+	}
+	// 下限=限时窗口本身：上游只会被 deadline 打断（它要睡 30s），所以先于 deadline
+	// 返回就说明命令没真正拉起（如路径含空格被 strings.Fields 拆坏）——防假绿。
+	if elapsed < mcp.HandshakeTimeout {
+		t.Fatalf("握手仅耗时 %v < 限时 %v：上游根本没起来，本用例没有验证到超时路径",
+			elapsed, mcp.HandshakeTimeout)
+	}
+	// 上界留出 Close() 的 2s drain 预算；没有 deadline 时该用例会挂到子进程 30s 退出。
+	if elapsed > mcp.HandshakeTimeout+5*time.Second {
+		t.Fatalf("握手耗时 %v 远超限时 %v：deadline 未生效（要 fail-fast 而不是挂死）",
+			elapsed, mcp.HandshakeTimeout)
 	}
 }

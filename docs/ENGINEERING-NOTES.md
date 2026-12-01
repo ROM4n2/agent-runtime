@@ -9,11 +9,14 @@
 ## 1. 验证基线（Ground Truth）
 
 - 主测试命令：`GOWORK=off go test -race ./... -count=1`
-  - 实测（2026-11-30）：545 个测试 / 12 个包全绿，0 data race。
-  - 代码规模（同日 `git ls-files '*.go'`）：99 个 Go 文件 = 44 生产 / 55 测试，共 20,851 行。
+  - 实测（2026-12-01，HEAD e7d0824）：624 条用例结果（顶层 Test 函数 423 = 421 PASS + 2 既有
+    helper skip，子测试 203 PASS）/ 14 个包，0 失败、0 data race，约 16s。
+  - 数字口径：顶层 PASS/子测试 PASS 直接来自 `go test -v` 的 `--- PASS` 行计数；改动基线时同步此节。
+  - 代码规模（同日 `git ls-files '*.go'`）：130 个 Go 文件 = 62 生产 / 68 测试，共 24,938 行。
+  - `/run` 提交路径：`api.HandleRun`（`api/handler.go:110`）、32KB 上限（`:113`）。
 - 构建 / 静态检查：`GOWORK=off go build ./...` + `GOWORK=off go vet ./...`（干净无警告）。
 - 架构门禁：`GOWORK=off go test -v -run TestArchitecture . -count=1`
-  （全仓 AST DAG 白名单 + 生产 ≤400 行 / 测试 ≤800 行，99 个 Go 文件全量受控）。
+  （全仓 AST DAG 白名单 + 生产 ≤400 行 / 测试 ≤800 行，128 个 Go 文件全量受控）。
 - 仓库门禁：`python3 scripts/check_repo_hygiene.py --all`、
   `python3 scripts/check_repo_structure.py --all`（stdlib-only，pre-commit 与 CI 同源）。
 - 基准：`go test -bench=. -benchmem ./worker/ ./api/`。
@@ -28,17 +31,17 @@
   → 子命令短路（`-index` → `runIndexCmd` 建检索索引；`-eval` → `runEvalCmd` 跑对照评测）
   → 服务路径：`retrieval.Open(indexPath(conf), retrievalOptions(conf))` +
   `idx.CheckFresh`（仅告警不阻断）→ `store.NewStore()` / `store.NewSQLStore(conf.DbPath)`
-  → `worker.NewPool(conf.WorkerConcurrency, taskTimeout, s, llm.NewClient(cfg))`（`main.go:139`）
+  → `worker.NewPool(conf.WorkerConcurrency, taskTimeout, s, llm.NewClient(cfg))`（`main.go:204`）
   → `SetMaxQueueSize` / `SetMaxContextTokens` / `SetSessionHistoryLimit` / `SetSessionStore` /
-  `RegisterTool(retrieval.SearchTool(...))`（`main.go:140-147`）→ `s.RecoverTasks(ctx)` 崩溃补偿
+  `RegisterTool(retrieval.SearchTool(...))` / `registerMCPTools`（`main.go:211-228`）→ `s.RecoverTasks(ctx)` 崩溃补偿（`main.go:234`）
   → `p.Start()` → 后台 `enqueueRecovered`（`EnqueueWait` 阻塞重灌 pending）
   → `api.NewHandler(s, p, conf.APIAuthKey)` → `:8080`，信号触发 30s 两阶段优雅停机
   （`os.Exit(run())`，禁用 `log.Fatal`）。
-- **Data Flow**：`POST /run` → `api.HandleRun`（`api/handler.go:100`；`MaxBytesReader` 32KB
-  在 `:103`）→ `store.Create` / `CreateInSession`（`:117-122`）→ `runner.Enqueue(id)`（`:123`，
+- **Data Flow**：`POST /run` → `api.HandleRun`（`api/handler.go:110`；`MaxBytesReader` 32KB
+  在 `:113`）→ `store.Create` / `CreateInSession`（`:129-131`）→ `runner.Enqueue(id)`（`:138`，
   满则 503 + `Retry-After: 1` 并 `store.Delete` 补偿）→ `metrics.IncSubmitted`
-  → `worker.process`（`worker/pool.go:189`）→ `inFlight.Store`（`:193`）→ `store.Update(running)`
-  → `agent.RunWithOptions`（`agent/engine.go:61`，`Run` 为其薄封装，`:181`）：
+  → `worker.process`（`worker/pool.go:193`）→ `inFlight.Store`（`:211`）→ `store.Update(running)`
+  → `agent.RunWithOptions`（`agent/engine.go:64`，`Run` 为其薄封装，`:231`）：
   `llm.ChatWithTools` ⇄ `tool.Registry.ExecuteErr` + `RetryableError` 按 `tc.ID` 去重单次退避
   → `store.Complete(done|failed)` → `metrics.IncDone/IncFailed`
   → 客户端 `GET /tasks/{id}` 轮询或 `GET /tasks/{id}/events` SSE。
@@ -63,8 +66,11 @@
   `search.go`（FTS5 词法 + RRF 融合）、`vector_search.go`（vec0 KNN）、`embed.go`
   （向量客户端适配）、`chunk.go`（分块窗口）、`fingerprint.go`（语料指纹）、`tool.go`
   （`search_docs`，实现 `TerminalClassifier` 暴露 `"index missing"`）。
-- `eval/`：检索评测 harness（ADR-0018）：`run.go` 受控参数与预检、`collector.go` 全文收集、
-  `grader.go` Span 覆盖率、`aggregate.go` 分布指标、`report.go` Markdown+JSON 报表。
+- `mcp/`：MCP stdio 协议子集（ADR-0026）：`protocol.go` JSON-RPC、`server.go` 本地工具暴露、
+  `client.go` 外部 Server 子进程握手与 `tools/list` 发现；远端工具实现 `tool.Tool`。
+- `eval/`：评测 harness（ADR-0018/0022）：`run.go` 受控参数与预检、`collector.go` 全文收集、
+  `grader.go` Span 覆盖率、`agent_grader.go` 工具有序子序列/答案片段/禁止项、`aggregate.go`
+  分布指标与 pass@k、`gate.go` 显式阈值、`report.go` Markdown+JSON 报表。
 - `prompts/`：版本化系统提示词（`go:embed`），`default-v1`、`eval-template-v1`（空对照）、
   `eval-template-v2`（Grounded Citation 铁律）。
 - `store/`：`TaskStore` / `SessionStore` 接口；`store.go` 内存任务存储；`session.go` 内存会话；
@@ -106,10 +112,10 @@
   `wakeUp chan struct{}` 非阻塞唤醒，worker 主动 `ClaimNext` 拉单。崩溃恢复重灌才用
   `EnqueueWait`（队列满阻塞等待，停机即中止且任务保持 pending）。**装配顺序**：
   `SetMaxQueueSize` / `SetMaxContextTokens` / `SetSessionStore` / `RegisterTool` 必须在
-  `p.Start()` 之前调用（`main.go:139-147`）。
+  `p.Start()` 之前调用（`main.go:204-228`）。
 - **取消语义分层**：`context.Cause` 精确归因——`userCancelCause`（reason 白名单脱敏）/
   `DeadlineExceeded`（task timeout）/ `Canceled`（server shutdown）；`process` 注册句柄必须
-  先 `inFlight.Store` 再派生超时子 ctx 并更新 running（`worker/pool.go:193`），否则取消可能
+  先 `inFlight.Store` 再派生超时子 ctx 并更新 running（`worker/pool.go:211`），否则取消可能
   落在窗口期丢失。
 - **`agent.Run` 步数上限 5**：防模型死循环；工具出错支持 `tool.RetryableError` 按 `tc.ID`
   去重重试一次（`waitBackoff` 感知 ctx），仍失败或 permanent 则写粗分类进 trace

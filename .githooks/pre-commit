@@ -1,14 +1,42 @@
 #!/usr/bin/env bash
 # Repository Pre-Commit Hook: secret scan, container magic, EOL check, and repo gates.
-# repo-hook-version: 7
+# repo-hook-version: 8
+# Fail-closed adopted chaining: a canonical adopted hook that is present but not
+# executable (mode 100644), or a legacy-suffix sibling, aborts the commit instead
+# of being silently skipped.
 set -u
 
-# Chain adopted project hook if present
+SELF_NAME="$(basename "$0")"
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)"
-ADOPTED="$SELF_DIR/$(basename "$0").adopted"
-if [ -f "$ADOPTED" ] && [ -x "$ADOPTED" ]; then
+HOOK_PREFIX="$(cd "$SELF_DIR" 2>/dev/null && git rev-parse --show-prefix 2>/dev/null)" || HOOK_PREFIX=""
+ADOPTED="$SELF_DIR/$SELF_NAME.adopted"
+ADOPTED_REL="${HOOK_PREFIX}${SELF_NAME}.adopted"
+LEGACY="$SELF_DIR/$SELF_NAME.dfsadopted"
+LEGACY_REL="${HOOK_PREFIX}${SELF_NAME}.dfsadopted"
+
+# Executable test: trust the Git index mode when the file is tracked (MSYS may
+# report every file executable on Windows); otherwise fall back to the filesystem bit.
+hook_exec_ok() {
+    _git_mode="$(git ls-files -s -- "$2" 2>/dev/null | cut -d' ' -f1 | head -n 1)"
+    if [ -n "$_git_mode" ]; then
+        [ "$_git_mode" = "100755" ]
+        return $?
+    fi
+    [ -x "$1" ]
+}
+
+if [ -e "$LEGACY" ]; then
+    printf "[FAIL] Orphaned adopted hook '%s' does not match wrapper target '%s'.\n" "$LEGACY_REL" "$ADOPTED_REL" >&2
+    exit 1
+fi
+
+if [ -e "$ADOPTED" ]; then
+    if ! hook_exec_ok "$ADOPTED" "$ADOPTED_REL"; then
+        printf "[FAIL] Adopted hook '%s' exists but is not executable (mode 100644?). Run 'git update-index --chmod=+x %s' or 'chmod +x %s'.\n" "$ADOPTED_REL" "$ADOPTED_REL" "$ADOPTED_REL" >&2
+        exit 1
+    fi
     if ! "$ADOPTED" "$@"; then
-        printf '[CHAIN] adopted hook failed: %s\n' "$ADOPTED" >&2
+        printf '[CHAIN] adopted hook failed: %s\n' "$ADOPTED_REL" >&2
         exit 1
     fi
 fi

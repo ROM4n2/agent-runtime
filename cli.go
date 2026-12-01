@@ -17,9 +17,11 @@ type cliFlags struct {
 	corpusDir      string
 	indexRequested bool // -index 是否显式传入（默认值无法区分「没写」与「写了空值」）
 	evalRequested  bool
-	corpusExplicit bool // -corpus 是否显式传入（决定 -eval 分支是否覆写语料口径）
-	helpRequested  bool // -h/-help 已打印用法：退出码 0，但不进入任何执行路径
-	devMode        bool // -dev：允许空 API_AUTH_KEY（仅本地/演示），生产必须关闭
+	corpusExplicit bool   // -corpus 是否显式传入（决定 -eval 分支是否覆写语料口径）
+	helpRequested  bool   // -h/-help 已打印用法：退出码 0，但不进入任何执行路径
+	devMode        bool   // -dev：允许空 API_AUTH_KEY（仅本地/演示），生产必须关闭
+	mcpServer      bool   // -mcp-server：以 MCP stdio 服务端模式运行后退出
+	mcpUpstream    string // -mcp-upstream：启动外部 MCP Server 的命令行
 	eval           evalOpts
 }
 
@@ -46,6 +48,9 @@ func parseFlags(args []string) (cliFlags, int) {
 	fs.Float64Var(&f.eval.minPass, "eval-min-pass", 0, "评测门禁：pass@1 低于该值退出码 3（-eval，0=不启用）")
 	// 空鉴权密钥默认拒绝启动（fail closed）；-dev 是显式的本地逃生门。
 	fs.BoolVar(&f.devMode, "dev", false, "开发模式：允许空 API_AUTH_KEY（仅本地使用，生产禁用）")
+	// MCP：服务端模式只走 stdio 协议；客户端模式把外部 MCP 工具注入池。
+	fs.BoolVar(&f.mcpServer, "mcp-server", false, "以 MCP stdio 服务端运行（暴露内置工具）后退出")
+	fs.StringVar(&f.mcpUpstream, "mcp-upstream", "", "外部 MCP Server 命令行，如 \"node server.js\"（空格分隔，路径含空格请自行加引号）")
 	if err := fs.Parse(args); err != nil {
 		// -h/-help：flag 包已打印用法，帮助是「显式请求」而不是用法错误 → 退出码 0。
 		// 但必须用标记短路，否则 runWithArgs 会继续 config.Load 并起服务。
