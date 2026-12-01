@@ -558,6 +558,11 @@ func TestMCPUpstreamSleepHelper(t *testing.T) {
 // 服务会在 obs/HTTP 起来之前无限挂死——没有日志、没有健康端点，只能等 SIGTERM。
 func TestMCPUpstreamHandshakeBounded(t *testing.T) {
 	withDefaultLogger(t)
+	// 默认限时是运维可感知的契约（ADR-0026 补记写着 10s）：静默放大它等于把
+	// 「启动挂死」重新放回生产路径，所以在这里钉住数值而不是只测「有没有超时」。
+	if got := mcp.HandshakeTimeout; got != 10*time.Second {
+		t.Fatalf("mcp.HandshakeTimeout 默认值 = %v, want 10s（改动必须同步 ADR-0026 补记）", got)
+	}
 	old := mcp.HandshakeTimeout
 	mcp.HandshakeTimeout = 300 * time.Millisecond
 	defer func() { mcp.HandshakeTimeout = old }()
@@ -574,12 +579,15 @@ func TestMCPUpstreamHandshakeBounded(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("runWithArgs(永不响应的上游) = %d, want 1（握手失败必须显式退出）", code)
 	}
-	// 下限断言防假绿：若命令没真正拉起（如路径含空格被 strings.Fields 拆坏），
-	// 这里会秒退，elapsed 会明显小于超时窗口。
-	if elapsed < 100*time.Millisecond {
-		t.Fatalf("握手仅耗时 %v：上游根本没起来，本用例没有验证到超时路径", elapsed)
+	// 下限=限时窗口本身：上游只会被 deadline 打断（它要睡 30s），所以先于 deadline
+	// 返回就说明命令没真正拉起（如路径含空格被 strings.Fields 拆坏）——防假绿。
+	if elapsed < mcp.HandshakeTimeout {
+		t.Fatalf("握手仅耗时 %v < 限时 %v：上游根本没起来，本用例没有验证到超时路径",
+			elapsed, mcp.HandshakeTimeout)
 	}
-	if elapsed > 10*time.Second {
-		t.Fatalf("握手耗时 %v 未被 mcpHandshakeTimeout 约束（要 fail-fast 而不是挂死）", elapsed)
+	// 上界留出 Close() 的 2s drain 预算；没有 deadline 时该用例会挂到子进程 30s 退出。
+	if elapsed > mcp.HandshakeTimeout+5*time.Second {
+		t.Fatalf("握手耗时 %v 远超限时 %v：deadline 未生效（要 fail-fast 而不是挂死）",
+			elapsed, mcp.HandshakeTimeout)
 	}
 }
