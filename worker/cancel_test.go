@@ -73,6 +73,29 @@ func TestPool_CancelQueuedTaskNotYetRunning(t *testing.T) {
 	}
 }
 
+// TestPool_CancelRejectsWaitingApproval 锁死取消语义的边界（ADR-0027 决策 1）：
+// waiting_approval 的任务没有在飞句柄，取消必须明确失败（API 层映射 409）。
+// 放弃挂起任务的唯一入口是 POST /tasks/{id}/approve（approved=false,
+// abort_on_reject=true）——若这里静默成功，状态机会出现第二条通往终态的路径，
+// 而断点与决议仍留在库里，崩溃恢复时可能把已「取消」的任务翻回可执行态。
+func TestPool_CancelRejectsWaitingApproval(t *testing.T) {
+	p, s := newApprovalPool(t, 1, &approvalChatter{})
+
+	id := s.Create("pending approval")
+	if err := p.Enqueue(id); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	waitForStatus(t, s, id, store.StatusWaitingApproval, resumeTimeout)
+
+	if err := p.Cancel(id, "user_aborted"); !errors.Is(err, ErrTaskNotRunning) {
+		t.Fatalf("Cancel(waiting_approval) = %v, want ErrTaskNotRunning（API 映射 409）", err)
+	}
+	// 取消失败不得改动状态：任务仍在等审批，只能由 approve 入口推进。
+	if task, err := s.Get(id); err != nil || task.Status != store.StatusWaitingApproval {
+		t.Fatalf("status after cancel = %+v (err=%v), want %s", task, err, store.StatusWaitingApproval)
+	}
+}
+
 func TestPool_EnqueueWaitBlocksUntilSpace(t *testing.T) {
 	s := store.NewStore()
 	// 设置容量为 1：第一个任务占满配额，第二个 EnqueueWait 必须等待。
