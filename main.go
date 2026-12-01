@@ -206,6 +206,11 @@ func runWithArgs(args []string) int {
 	metrics.SetPendingSource(func(ctx context.Context) (int64, error) {
 		return s.PendingCount(ctx)
 	})
+	// agent_tasks_waiting_approval 走同一条路径：scrape 时实时读挂起审批数；
+	// 后端不支持审批统计时干脆不装配，避免暴露恒为 0 的假挂起数。
+	if ac, ok := s.(store.ApprovalCounter); ok {
+		metrics.SetWaitingApprovalSource(ac.WaitingApprovalCount)
+	}
 
 	// 单次任务 LLM 调用上限：可配置，缺省 30s（远比原 60s 短，避免慢上游长期占住 worker）。
 	taskTimeout := time.Duration(conf.TaskTimeoutSeconds) * time.Second

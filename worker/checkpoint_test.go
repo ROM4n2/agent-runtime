@@ -6,6 +6,7 @@ package worker
 import (
 	"agent-runtime/agent"
 	"agent-runtime/llm"
+	"agent-runtime/metrics"
 	"agent-runtime/store"
 	"context"
 	"encoding/json"
@@ -63,6 +64,10 @@ const resumeTimeout = 5 * time.Second
 func newApprovalPool(t *testing.T, size int, chatter agent.Chatter) (*Pool, *store.Store) {
 	t.Helper()
 	s := store.NewStore()
+	// 复刻 main.go 的装配：挂起数 gauge 在 scrape 时实时读存储，因此必须把
+	// 数据源接到本池自己的 store 上；cli 不装配时该指标压根不输出。
+	metrics.SetWaitingApprovalSource(s.WaitingApprovalCount)
+	t.Cleanup(func() { metrics.SetWaitingApprovalSource(nil) })
 	p := NewPool(size, 30*time.Second, s, chatter)
 	p.SetMaxQueueSize(100)
 	p.SetCheckpointStore(s)
@@ -77,9 +82,11 @@ func newApprovalPool(t *testing.T, size int, chatter agent.Chatter) (*Pool, *sto
 // worker_concurrency=1 时任务 A 挂起审批期间，任务 B 必须能正常跑完。
 // 若把等待人工批复实现成阻塞 Execute，B 会被 A 永久占死的槽位挡住。
 func TestPool_ApprovalSuspendReleasesWorkerSlot(t *testing.T) {
+	p, s := newApprovalPool(t, 1, &approvalChatter{})
+	// 基线必须在新池（新 store）装配之后读：指标是进程级全局状态，
+	// 上一个测试留下的挂起任务不在这里，计数天然从 0 起算。
 	baseRunning := gaugeValue(t, "agent_tasks_running")
 	baseSuspended := gaugeValue(t, "agent_tasks_waiting_approval")
-	p, s := newApprovalPool(t, 1, &approvalChatter{})
 	ctx := context.Background()
 
 	idA := s.Create("task a")
