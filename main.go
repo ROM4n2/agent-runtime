@@ -228,6 +228,12 @@ func runWithArgs(args []string) int {
 	if ss, ok := s.(store.SessionStore); ok {
 		p.SetSessionStore(ss)
 	}
+	// 断点与人工审批（ADR-0027）：与 SetLimits 同一纪律，Start 之前完成装配。
+	// 内存 store 同样实现 CheckpointStore，因此两种后端都能挂起/续跑。
+	if cps, ok := s.(store.CheckpointStore); ok {
+		p.SetCheckpointStore(cps)
+	}
+	p.SetApprovalTools(conf.ApprovalTools())
 	// search_docs 进 pool：必须在 Start 前注册，worker 消费任务时才看得到工具 spec。
 	p.RegisterTool(retrieval.SearchTool(idx, f.corpusDir))
 	// 外部 MCP 工具同样必须在 Start 前注册；装配顺序固定。

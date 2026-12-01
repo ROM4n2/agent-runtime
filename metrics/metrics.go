@@ -33,6 +33,12 @@ var (
 	budgetExceeded prometheus.Counter
 	toolDenied     prometheus.Counter
 
+	// 人工审批流（ADR-0027）：请求数刻画高危调用频次，决议数按 approve/reject 分标签。
+	approvalRequests  prometheus.Counter
+	approvalDecisions *prometheus.CounterVec
+	suspended         prometheus.Counter
+	suspendedGauge    prometheus.Gauge
+
 	// 任务端到端耗时，按终态分标签。直方图而不是平均值：p95 长尾才是
 	// 排障与容量规划真正需要的信号。
 	taskDuration *prometheus.HistogramVec
@@ -79,6 +85,20 @@ func init() {
 	toolDenied = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "agent_governance_tool_denied_total", Help: "Tasks terminated by tool allowlist denial",
 	})
+	approvalRequests = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "agent_approval_requests_total", Help: "Tool calls suspended for human approval",
+	})
+	approvalDecisions = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "agent_approval_decisions_total", Help: "Human approval decisions, labeled by outcome",
+	}, []string{"decision"})
+	suspended = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "agent_tasks_suspended_total", Help: "Tasks suspended awaiting human approval",
+	})
+	// suspendedGauge 是当前挂起数：它与 running 一起构成「在飞」的完整画像，
+	// 只看 running 会让人误以为容量还有余量，实际上任务正在等人。
+	suspendedGauge = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "agent_tasks_waiting_approval", Help: "Tasks currently waiting for human approval",
+	})
 	taskDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "agent_task_duration_seconds",
 		Help:    "End-to-end task duration in seconds, labeled by terminal outcome",
@@ -87,6 +107,7 @@ func init() {
 
 	registry.MustRegister(submitted, running, done, failed, recovered,
 		retries, promptTokens, completionTokens, budgetExceeded, toolDenied,
+		approvalRequests, approvalDecisions, suspended, suspendedGauge,
 		taskDuration, pendingCollector{})
 }
 
@@ -147,6 +168,28 @@ func IncBudgetExceeded() { budgetExceeded.Inc() }
 
 // IncToolDenied 在任务因工具不在白名单而终止时调用（ADR-0022）。
 func IncToolDenied() { toolDenied.Inc() }
+
+// IncApprovalRequested 在任务因等待人工审批而挂起时调用（ADR-0027 决策 1）。
+//
+// 挂起即让出 worker 槽位：在飞数 -1，与 IncDone/IncFailed 严格对称。
+// 若漏掉这一步，3 个待审批任务就能把 agent_tasks_running 永久钉在并发上限，
+// 排障者会看到「并发打满但 CPU 空闲」的假象。
+func IncApprovalRequested() {
+	approvalRequests.Inc()
+	suspended.Inc()
+	suspendedGauge.Inc()
+	running.Dec()
+}
+
+// IncApprovalDecision 记录一次人工决议，decision 取 "approve" | "reject"。
+// 决议数 - 请求数 = 仍在等人批复的积压，是审批流是否成为瓶颈的直接信号。
+func IncApprovalDecision(decision string) {
+	if decision == "" {
+		decision = "unknown"
+	}
+	approvalDecisions.WithLabelValues(decision).Inc()
+	suspendedGauge.Dec()
+}
 
 // ObserveTaskDuration 记录一次任务端到端耗时（秒），status 取 done/failed 等终态。
 func ObserveTaskDuration(status string, seconds float64) {

@@ -35,6 +35,11 @@ max_task_tokens: 0      # 环境变量 MAX_TASK_TOKENS
 max_tool_calls: 0       # 环境变量 MAX_TOOL_CALLS
 tool_allowlist: ""      # 例：calculate,current_time,search_docs；环境变量 TOOL_ALLOWLIST
 
+# 人工审批（ADR-0027）：命中名单的工具调用会挂起为 waiting_approval，
+# 落盘断点并让出 worker 槽位，等 POST /tasks/{id}/approve 批复后从断点续跑。
+# 白名单优先于审批：不在 tool_allowlist 内的工具直接终止，不会进入审批队列。
+approval_required_tools: "" # 例：write_action,search_docs；环境变量 APPROVAL_REQUIRED_TOOLS
+
 # 可观测（ADR-0023）：端点为空 = 关闭追踪；生产采样率建议 0.1。
 otel_endpoint: ""       # 例：http://127.0.0.1:4318；环境变量 OTEL_ENDPOINT
 otel_service_name: "agent-runtime" # 环境变量 OTEL_SERVICE_NAME
