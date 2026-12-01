@@ -128,3 +128,21 @@ type Limits struct {
 - `eval`：`pass@1` / `pass^k` / `by_tag` 的构造样例断言；禁止工具与缺失工具的首错分类；门禁阈值 0/未达标/达标三态。
 - `config`：三个新键的文件解析、环境变量覆盖、负值拒绝。
 - 架构门禁：所有新增生产文件 ≤400 行；`agent` 仍不 import `metrics`/`worker`。
+
+---
+
+## 补记（2026-12-01，证据可复核性）
+
+正文决策不变。落地事实：
+
+1. **证据落盘补强**：`eval.TaskResult` 新增 `RawAnswer`（原始最终回答）与
+   `ToolTrace []ToolCallEvidence{Name, Args, Result, CallID}`（按 trace 顺序，成功结果按 CallID
+   回填，失败轨迹把 `KindError` 的粗分类记为 `error: <class>`；参数/结果取自
+   `agent.TraceStep.Detail`，已被 `MaxTraceDetail` 截断）。两者随报表 JSON
+   落盘，第三方可离线复核轨迹，不再只有 TaskID/Success/延迟/token 计数。
+2. **未处理的任务集局限**：25 题中 13 题仅需 `calculate`、部分 `expect_answer` 与 prompt
+   重合（如 a002 时区名）。这属任务集设计问题，需新题版 + 真实模型复跑 + HITL 核定，
+   非证据代码可解，留作后续独立变更（见 `eval/tasks/agent_v1.md` 已知局限）。
+3. **新增回归**：`TestRun_AgentGroupCapturesEvidence` 断言每次运行带 `RawAnswer`/`ToolTrace`
+   并进入 JSON；`TestToolCallEvidence_CallIDBackfill` 覆盖成功结果回填与失败（KindError→error:）
+   映射；均做逆向突变（去实现→转红）。

@@ -60,8 +60,9 @@
 3. **服务端模式边界**：`-mcp-server` 只暴露 `calculate` / `current_time`（不含
    `search_docs`），且**无鉴权、无工具白名单**；「越权拦截」只在客户端注入路径成立。
    面试演示时不要把它当作安全边界。
-4. **nightly 门禁的真实语义**：`Agent Eval` workflow 在 Secret 缺失时 `exit 0`，
-   job 显示通过但没有执行评测；「门禁未运行」不得当作「回归通过」。
+4. **nightly 门禁的真实语义**：`Agent Eval` workflow 用 `preflight` job 探测 Secret；
+   缺失时 `agent-eval` job 被 `needs`/`if` 判为 **skipped**（灰色、非通过），不再用
+   `exit 0` 把「未运行」伪装成「通过」；「门禁未运行」不得当作「回归通过」。
 5. **验证脚本未入库**：第 3、4 条验证依赖的 JSON-RPC 脚本没有随仓库提供，
    可按协议手写（每行一帧 JSON-RPC，UTF-8，消息内不得含换行）。
 

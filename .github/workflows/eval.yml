@@ -11,8 +11,29 @@ permissions:
   contents: read
 
 jobs:
+  # 先探测密钥：缺密钥时让 agent-eval 整个 job 变成 skipped（灰色），
+  # 而不是在步骤里 exit 0 把「未运行」伪装成「通过」（未运行≠通过）。
+  preflight:
+    name: check eval secret
+    runs-on: ubuntu-latest
+    outputs:
+      has_key: ${{ steps.check.outputs.has_key }}
+    steps:
+      - id: check
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          if [ -n "$DEEPSEEK_API_KEY" ]; then
+            echo "has_key=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_key=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::DEEPSEEK_API_KEY 未配置；agent eval 跳过（未运行≠通过）"
+          fi
+
   agent-eval:
     name: agent eval (real model, N=3)
+    needs: preflight
+    if: needs.preflight.outputs.has_key == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -28,10 +49,6 @@ jobs:
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
-          if [ -z "$DEEPSEEK_API_KEY" ]; then
-            echo "DEEPSEEK_API_KEY 未配置；跳过真实模型评测（不把缺密钥伪装成业务失败）"
-            exit 0
-          fi
           GOWORK=off go run . -eval -group agent \
             -set eval/tasks/agent_v1.json -repeat 3 \
             -out docs/eval/ci -eval-min-pass 0.75
