@@ -78,10 +78,10 @@
 |---|---|---|---|
 | `llm/` | 模型协议适配 | OpenAI 兼容 HTTP 通信，提供 `ChatWithTools` / `ChatWithToolsStream` | 零内部依赖（纯标准库） |
 | `agent/tool/` | 工具系统 | `Tool` 接口、参数解析与执行，内置 `calculate` / `current_time` | `llm/` |
-| `agent/` | 认知内核 | `TraceStep`、`traceBuffer`、`Engine`（ReAct 循环）、步骤回调 | `llm/`, `agent/tool/` |
-| `store/` | 任务状态持久化 | `TaskStore` / `SessionStore` 接口、内存与 SQLite 双实现 | 零内部依赖 |
-| `worker/` | 并发调度器 | `Pool`（Goroutine 池）、抢占、超时、取消树、状态流转、治理终态归因 | `store/`, `agent/`, `metrics/`, `obs/` |
-| `api/` | HTTP 接入与网关 | 路由中间件链、JSON 契约、`TaskRunner` 消费者接口、Demo | `store/`, `agent/`, `metrics/` |
+| `agent/` | 认知内核 | `TraceStep`、`traceBuffer`、`Engine`（ReAct 循环）、步骤回调、步骤级断点与人工审批挂起/续跑（`ApprovalClassifier` / `ApprovalRequiredError`） | `llm/`, `agent/tool/` |
+| `store/` | 任务状态持久化 | `TaskStore` / `SessionStore` / `CheckpointStore` 接口、内存与 SQLite 双实现（含 `task_checkpoints` 表与 `waiting_approval` 状态机） | 零内部依赖 |
+| `worker/` | 并发调度器 | `Pool`（Goroutine 池）、抢占、超时、取消树、状态流转、治理终态归因、断点编解码与审批挂起（挂起即让出槽位） | `store/`, `agent/`, `metrics/`, `obs/` |
+| `api/` | HTTP 接入与网关 | 路由中间件链、JSON 契约、`TaskRunner` 消费者接口、人工审批端点与 SSE `approval_required` 事件、Demo | `store/`, `agent/`, `metrics/` |
 | `obs/` | 可观测装饰层 | `invoke_agent`/`chat`/`execute_tool` span、traceparent 提取、OTLP/HTTP 导出 | `agent/`, `agent/tool/`, `llm/` |
 | `mcp/` | 协议接入层 | stdio JSON-RPC 的 initialize/tools/list/tools/call；Server 暴露本地工具，Client 把远端工具包装成 `tool.Tool` | `agent/tool/`, `llm/` |
 | `retrieval/` | 混合检索 | FTS5 词法 + vec0 向量 KNN + RRF 融合 | `llm/`（embed 客户端） |
@@ -99,6 +99,11 @@
   `POST /run` 可绑定 `session_id`，打破单轮任务孤岛。
 - **纯算法滑动窗口压缩**：`agent.CompactMessages` 无堆逃逸 Token 估算，首尾强锚定（System 提示 + 最新一轮），
   中间轮次按 User 边界逐步折叠并插入系统注记，循环到落入预算或中间轮次耗尽；**零 LLM 调用开销**缓解 Context Window 膨胀。
+- **步骤级断点与 HITL 审批（Durable Execution）**：`agent` 在每轮工具执行前判定审批（工具可选实现 `tool.ApprovalClassifier`，配置 `approval_required_tools` 兜底），
+  命中即返回 `ApprovalRequiredError` 并携带「已执行工具结果 + 剩余 `PendingCalls`」的断点；`worker` 单事务落盘 `task_checkpoints` 并把任务迁移为
+  **非终态** `waiting_approval`，随即让出 worker 槽位（`agent_tasks_running` -1，零 goroutine 占用）；人工 `POST /tasks/{id}/approve` 经
+  存储层 CAS（`status='waiting_approval' AND pending_call_id=?`）消费决议后切回 `pending` 并 `Enqueue`，`agent.RunWithOptions` 从断点续跑，
+  **已执行完的工具绝不重跑**。白名单（ADR-0022）优先于审批，拒绝默认按 Errors-As-Messages 喂回模型（ADR-0027）。
 - **可观测性与诊断**：`/metrics` 由 Prometheus 官方 Go 客户端暴露 `agent_tasks_*`、`agent_llm_*`、`agent_governance_*` 计数与 `agent_task_duration_seconds` 终态直方图（ADR-0025）；`tasks` 表持久化单任务 `prompt_tokens`/`completion_tokens`；可选 OTLP 链路追踪（ADR-0023）输出 `invoke_agent → chat → execute_tool` span 树，零内容采集；`/healthz` 存活探针；独立端口/mux 提供 `/debug/pprof/*` 性能分析；指标仅暴露聚合计数，不含任务内容或上游响应体。
 
 ---
@@ -133,7 +138,9 @@
 
 - 决策记录：`docs/adr/0001`（项目定位）、`0002`（Worker Pool）、`0008`（Agent 工具循环）、
   `0013`（分层解耦，Pi 哲学）、`0015`（崩溃恢复）、`0016`（SSE 流式）、`0017/0018`（检索与评测）、
-  `0019`（事务队列与流式推断）、`0020`（会话状态机与压缩）、`0021`（上游限流退避、Token 成本可观测与诊断端口）。
+  `0019`（事务队列与流式推断）、`0020`（会话状态机与压缩）、`0021`（上游限流退避、Token 成本可观测与诊断端口）、
+  `0022`（运行时治理与轨迹评测）、`0023`（OTel 追踪）、`0024`（鉴权与限流基线）、`0025`（Prometheus 与 UUIDv7）、
+  `0026`（MCP 接入）、`0027`（步骤级断点与 HITL 审批）。
 - 实现计划：`docs/implementation_plan_p1.md` … `p8.md`。
 - 评测实证：`docs/eval/2026-10-25-hybrid-r3.md` 等。
 - 运行与 API 契约详见 `README.md`。
