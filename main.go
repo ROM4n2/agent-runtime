@@ -15,11 +15,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -32,6 +32,16 @@ func main() {
 // 接线层（-index/-eval 早退出顺序、语料口径、退出码）才能脱离进程被断言。
 func run() int {
 	return runWithArgs(os.Args[1:])
+}
+
+// serveMCP 跑 MCP stdio 服务端循环。ctx 取消（Ctrl+C/SIGTERM）属正常停机，
+// 不当作启动错误；其余错误返回退出码 1。
+func serveMCP(ctx context.Context, in io.Reader, out io.Writer) int {
+	if err := mcp.NewServer(tool.DefaultRegistry()).Serve(ctx, in, out); err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintf(os.Stderr, "mcp server: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 // runWithArgs 按解析结果执行：两个子命令的早退出优先于一切重装配与 LLM 密钥校验。
@@ -49,11 +59,10 @@ func runWithArgs(args []string) int {
 	// 该分支不加载 config / 不校验 API key，任何客户端都能独立拉起。
 	if f.mcpServer {
 		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
-		if err := mcp.NewServer(tool.DefaultRegistry()).Serve(context.Background(), os.Stdin, os.Stdout); err != nil {
-			fmt.Fprintf(os.Stderr, "mcp server: %v\n", err)
-			return 1
-		}
-		return 0
+		// 用 signal ctx 让 Ctrl+C/SIGTERM 能中断 Serve 循环；工具执行超时由 mcp.ToolTimeout 兜底。
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return serveMCP(ctx, os.Stdin, os.Stdout)
 	}
 
 	// 配置来源：进程环境 > 项目根 .env（仅填充未设置项）> config.yaml。
@@ -118,12 +127,15 @@ func runWithArgs(args []string) int {
 	// 外部 MCP 工具在池启动前注入；连接生命周期跟随主 ctx（停机时子进程被杀）。
 	var mcpClient *mcp.Client
 	if f.mcpUpstream != "" {
-		parts := strings.Fields(f.mcpUpstream)
+		parts, err := mcp.SplitCommandLine(f.mcpUpstream)
+		if err != nil {
+			slog.Error("parse -mcp-upstream", slog.Any("error", err))
+			return 2
+		}
 		if len(parts) == 0 {
 			slog.Error("-mcp-upstream 为空")
 			return 2
 		}
-		var err error
 		mcpClient, err = mcp.StartWithStderr(ctx, os.Stderr, parts[0], parts[1:]...)
 		if err != nil {
 			slog.Error("start MCP upstream", slog.Any("error", err))

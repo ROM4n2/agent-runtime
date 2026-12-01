@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"time"
 
 	"agent-runtime/agent/tool"
 )
@@ -26,6 +27,20 @@ func NewServer(reg *tool.Registry) *Server {
 		reg = tool.DefaultRegistry()
 	}
 	return &Server{Registry: reg, Name: "agent-runtime-mcp", Version: "0.1.0"}
+}
+
+// ToolTimeout 限定单次 tools/call 的执行时长。客户端工具卡死时若没有该兜底，
+// 会永久占用服务端（-mcp-server 曾整体使用 context.Background()）。
+// 是变量而非常量：测试用短窗口验证兜底；<=0 表示关闭。生产默认 60s。
+var ToolTimeout = 60 * time.Second
+
+// registry 返回可用注册表；零值 Server（未走 NewServer）回落到默认工具集，
+// 避免 s.Registry 为 nil 时 Specs/Get 解引用 panic。
+func (s *Server) registry() *tool.Registry {
+	if s.Registry != nil {
+		return s.Registry
+	}
+	return tool.DefaultRegistry()
 }
 
 // Serve 在给定流上跑 stdio 协议循环，直到输入 EOF 或 ctx 取消。
@@ -101,7 +116,7 @@ func (s *Server) initialize(req rpcRequest) rpcResponse {
 }
 
 func (s *Server) listTools(req rpcRequest) rpcResponse {
-	specs := s.Registry.Specs()
+	specs := s.registry().Specs()
 	tools := make([]ToolInfo, 0, len(specs))
 	for _, spec := range specs {
 		schema := spec.Function.Parameters
@@ -128,7 +143,7 @@ func (s *Server) callTool(ctx context.Context, req rpcRequest) rpcResponse {
 	if p.Name == "" {
 		return invalidParams(req.ID, errors.New("tool name is required"))
 	}
-	t, ok := s.Registry.Get(p.Name)
+	t, ok := s.registry().Get(p.Name)
 	if !ok {
 		// 未知工具属于协议错误；工具执行失败属于 result.isError。
 		return protocolError(req.ID, codeInvalidParams, "unknown tool: "+p.Name)
@@ -137,7 +152,13 @@ func (s *Server) callTool(ctx context.Context, req rpcRequest) rpcResponse {
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
 	}
-	text, err := t.Execute(ctx, args)
+	execCtx := ctx
+	if ToolTimeout > 0 {
+		var cancel context.CancelFunc
+		execCtx, cancel = context.WithTimeout(ctx, ToolTimeout)
+		defer cancel()
+	}
+	text, err := t.Execute(execCtx, args)
 	if err != nil {
 		slog.Warn("mcp: tool execution failed", "tool", p.Name, "error", err)
 		return rpcResponse{JSONRPC: "2.0", ID: reqID(req.ID), Result: toolResult(err.Error(), true)}
