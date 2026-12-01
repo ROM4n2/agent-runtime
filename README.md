@@ -1,11 +1,16 @@
 # Agent Runtime
 
 [![CI](https://github.com/ROM4n2/agent-runtime/actions/workflows/ci.yml/badge.svg)](https://github.com/ROM4n2/agent-runtime/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![Go Report Card](https://goreportcard.com/badge/github.com/ROM4n2/agent-runtime)](https://goreportcard.com/report/github.com/ROM4n2/agent-runtime)
 
 异步任务 + Worker Pool + LLM Agent 的 Go 后端服务。客户端提交 prompt，服务异步调用 DeepSeek：
 worker 以 **think → call tool → observe** 的多步认知循环执行 agent（内置 `calculate` / `current_time` / `search_docs` 工具），
 通过轮询或 SSE 获取结果；同时实现 **MCP stdio Server/Client**（ADR-0026），可把工具面接到外部 Agent 生态。
 支持用户主动取消、掉电崩溃恢复、FTS5+vec0 RRF 混合知识检索、SQLite WAL 事务持久队列削峰、SSE 原生打字机流式推断、多轮会话状态机与纯算法滑动上下文安全压缩。
+
+> **文档导航**：[架构总览](ARCHITECTURE.md) · [文档索引](docs/README.md) · [工程笔记](docs/ENGINEERING-NOTES.md) · [ADR 决策记录](docs/adr/) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [变更日志](CHANGELOG.md)
 
 ## Architecture
 
@@ -129,7 +134,7 @@ go run . -eval -group agent -set eval/tasks/agent_v1.json -repeat 3 -out docs/ev
 #    注意：服务端模式无鉴权、无工具白名单，只应被本机受信任进程拉起。
 go run . -mcp-server
 
-# 5. MCP 客户端：启动外部 Server，把其工具注入 Worker Pool（命令按空格切分）
+# 5. MCP 客户端：启动外部 Server，把其工具注入 Worker Pool（命令行支持引号包裹，含空格路径请加引号）
 #    仓库不随附示例 server，请替换成任意实现 MCP stdio 的 server；
 #    与内置工具同名的远端工具会被跳过并告警（不静默覆盖，见 ADR-0026）。
 go run . -mcp-upstream "node /path/to/your-mcp-server.js" -dev
