@@ -364,6 +364,12 @@ func toolCallEvidence(trace []agent.TraceStep) []ToolCallEvidence {
 			if i, ok := byCall[s.CallID]; ok && s.CallID != "" {
 				out[i].Result = s.Detail
 			}
+		case agent.KindError:
+			// 工具失败时引擎只 emit KindError（粗分类），无 KindToolResult；
+			// 把失败类别记进 Result，避免失败轨迹与「空成功」在证据里无法区分。
+			if i, ok := byCall[s.CallID]; ok && s.CallID != "" && out[i].Result == "" {
+				out[i].Result = "error: " + s.Detail
+			}
 		}
 	}
 	return out

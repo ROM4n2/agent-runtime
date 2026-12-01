@@ -300,3 +300,24 @@ func TestRun_AgentGroupCapturesEvidence(t *testing.T) {
 		}
 	}
 }
+
+// TestToolCallEvidence_CallIDBackfill 锁定证据采集合成：成功结果按 CallID 回填，
+// 失败轨迹（KindError）记为 error: <class>，避免与空成功混淆。
+func TestToolCallEvidence_CallIDBackfill(t *testing.T) {
+	trace := []agent.TraceStep{
+		{Step: 0, Kind: agent.KindToolCall, Tool: "calculate", Detail: `{"expression":"2+3"}`, CallID: "c1"},
+		{Step: 1, Kind: agent.KindToolResult, Tool: "calculate", Detail: "5", CallID: "c1"},
+		{Step: 2, Kind: agent.KindToolCall, Tool: "calculate", Detail: `{"expression":"1/0"}`, CallID: "c2"},
+		{Step: 3, Kind: agent.KindError, Tool: "calculate", Detail: "permanent", CallID: "c2"},
+	}
+	got := toolCallEvidence(trace)
+	if len(got) != 2 {
+		t.Fatalf("len=%d want 2: %+v", len(got), got)
+	}
+	if got[0].Result != "5" {
+		t.Fatalf("success result = %q, want 5", got[0].Result)
+	}
+	if !strings.HasPrefix(got[1].Result, "error:") {
+		t.Fatalf("failed tool result = %q, want error: prefix", got[1].Result)
+	}
+}
