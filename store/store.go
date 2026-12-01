@@ -16,6 +16,9 @@ const (
 	StatusRunning = "running"
 	StatusDone    = "done"
 	StatusFailed  = "failed"
+	// StatusWaitingApproval 是人类审批中的挂起态（ADR-0027 决策 1）。
+	// 它是非终态：任务既没完成也没失败，人工批复后经 ResolveApproval 回到 pending。
+	StatusWaitingApproval = "waiting_approval"
 )
 
 // ErrNotFound 表示指定 ID 的任务不存在。
@@ -24,6 +27,10 @@ var ErrNotFound = errors.New("task not found")
 
 // ErrNoTaskAvailable 表示当前无处于 pending 状态的任务可供抢占。
 var ErrNoTaskAvailable = errors.New("store: no pending task available")
+
+// ErrConflict 表示状态机 CAS 校验失败：任务不在预期的状态，
+// 或审批决议的 call_id 与当前挂起的调用不一致。调用方据此回 409。
+var ErrConflict = errors.New("store: state conflict")
 
 // ErrMsgServerRestart 是崩溃恢复时为「僵尸 running」写入的终态文案，
 // 与优雅停机的 "server shutdown" 区分：它代表上次进程非正常死亡。
@@ -66,6 +73,9 @@ type Store struct {
 	sessions    map[string]Session
 	sessionMsgs map[string][]SessionMessage
 	nextMsgID   int64
+	// checkpoints 保存步骤级断点（ADR-0027），与 tasks 共用同一把锁：
+	// 挂起/批复必须在「任务状态 + 断点」上原子生效，分开加锁会留下半截状态。
+	checkpoints map[string]CheckpointRecord
 }
 
 // Task 是一个异步任务的全部状态。
@@ -86,6 +96,9 @@ type Task struct {
 	// 上游 Token 消耗（ADR-0021）。失败任务也可能非零——失败的调用照样计费。
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
+	// PendingApproval 仅在 Status == waiting_approval 时非空（ADR-0027 决策 6）。
+	// 结构里只有调用标识、工具名与截断后的参数预览，绝不含上游响应体或密钥。
+	PendingApproval *ApprovalSummary `json:"pending_approval,omitempty"`
 }
 
 // NewStore 返回一个可用的空 Store。
@@ -95,6 +108,7 @@ func NewStore() *Store {
 	store.tasks = make(map[string]Task)
 	store.sessions = make(map[string]Session)
 	store.sessionMsgs = make(map[string][]SessionMessage)
+	store.checkpoints = make(map[string]CheckpointRecord)
 	return &store
 }
 
@@ -159,6 +173,7 @@ func (s *Store) Complete(ID string, result string, err error) error {
 	if err != nil {
 		task.Status = StatusFailed
 		task.Error = err.Error()
+		task.PendingApproval = nil // 终态不再对外暴露审批上下文
 		s.tasks[ID] = task
 
 		return nil
@@ -166,6 +181,7 @@ func (s *Store) Complete(ID string, result string, err error) error {
 
 	task.Status = StatusDone
 	task.Result = result
+	task.PendingApproval = nil
 
 	s.tasks[ID] = task
 
@@ -199,6 +215,11 @@ func (s *Store) Get(ID string) (Task, error) {
 	v, ok := s.tasks[ID]
 	if !ok {
 		return Task{}, ErrNotFound
+	}
+	// 审批预览只在挂起态对外可见：状态离开 waiting_approval 后残留的预览
+	// 会让调用方误判「还在等人」，也延长了敏感参数在内存中的对外暴露窗口。
+	if v.Status != StatusWaitingApproval {
+		v.PendingApproval = nil
 	}
 	return v, nil
 }
@@ -235,6 +256,12 @@ func (s *Store) RecoverTasks(ctx context.Context) ([]string, int, error) {
 		case StatusPending:
 			pending = append(pending, id)
 		case StatusRunning:
+			// 有断点的僵尸任务按断点续跑而非整单重跑（ADR-0027 决策 6）；
+			// 无断点的维持「进程非正常死亡」的旧语义。
+			if s.recoverRunningLocked(ctx, id) {
+				pending = append(pending, id)
+				continue
+			}
 			task.Status = StatusFailed
 			task.Error = ErrMsgServerRestart
 			s.tasks[id] = task
