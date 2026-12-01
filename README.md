@@ -125,11 +125,14 @@ go run . -eval -group hybrid -repeat 3 -template eval-template-v2
 # 3. Agent 轨迹评测（ADR-0022）：工具选择/答案片段/禁止项，repeat 才有 pass^k 意义
 go run . -eval -group agent -set eval/tasks/agent_v1.json -repeat 3 -out docs/eval -eval-min-pass 0.6
 
-# 4. MCP stdio 服务端：把内置工具暴露给 Claude Desktop / Cursor / 自研客户端
+# 4. MCP stdio 服务端：把内置工具（calculate / current_time）按 MCP 协议暴露给本地客户端
+#    注意：服务端模式无鉴权、无工具白名单，只应被本机受信任进程拉起。
 go run . -mcp-server
 
-# 5. MCP 客户端：启动外部 Server，把其工具注入 Worker Pool（空格分隔命令）
-go run . -mcp-upstream "node ./examples/mcp-server.js" -dev
+# 5. MCP 客户端：启动外部 Server，把其工具注入 Worker Pool（命令按空格切分）
+#    仓库不随附示例 server，请替换成任意实现 MCP stdio 的 server；
+#    与内置工具同名的远端工具会被跳过并告警（不静默覆盖，见 ADR-0026）。
+go run . -mcp-upstream "node /path/to/your-mcp-server.js" -dev
 ```
 
 ### Docker
@@ -214,7 +217,7 @@ Token 框填一次就会存进浏览器 `localStorage`，下次打开自动回�
 ## Testing
 
 ```powershell
-GOWORK=off go test -race ./... -count=1  # 620 个测试全绿，零 race
+GOWORK=off go test -race ./... -count=1  # 全量单测 + race 检测（不在此硬编码计数，实测基线见 docs/ENGINEERING-NOTES.md）
 go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
 ```
 
@@ -229,21 +232,32 @@ go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
   - `BenchmarkPoolEnqueue` ≈ 270 µs/op（含唤醒与队列争用，非纯调度开销）
   - `BenchmarkRunAgent` ≈ 1.3 µs/op（单步 agent 循环开销，不含模型调用）
 
-## Agent 轨迹评测（2026-11-30）
+## Agent 轨迹评测（2026-11-30，单次运行证据）
 
 `eval/tasks/agent_v1.json` 共 25 条，覆盖单工具、无工具、禁止工具、多工具顺序、
 负号/小数、工具失败与时区；DeepSeek Flash、`eval-template-v1`、seed=0、N=3：
 
 | 指标 | 值 |
 | --- | --- |
-| pass@1 / pass^k | 1.00 / 1.00（75/75） |
+| pass@1 / pass^k | 1.00 / 1.00（75/75，仅代表当前任务集难度） |
 | 首错分布 | none×75 |
 | 延迟 P50 / P95 | 1381.0 / 2074.6 ms |
 | 平均步数 / 工具调用 | 1.76 / 0.84 |
 | token（prompt + completion） | 58474 + 4138 |
 
 证据：`docs/eval/2026-11-30-agent25/2026-11-30-agent-r3.md`。`eval-min-pass` 可把
-该结果接成 CI 门禁；仓库的 nightly `Agent Eval` workflow 用 Secret 注入密钥。
+该结果接成 CI 门禁；仓库的 nightly `Agent Eval` workflow 用 Secret 注入密钥，
+**密钥缺失时该 workflow 会跳过执行并把 job 显示为通过（门禁未运行，不等于通过）**。
+
+**证据强度（务必与上面 1.00 一起读）**：
+
+- 25 题中 12 题为单一 `calculate` 算术，时区题的 `expect_answer` 与 prompt 要求
+  包含的时区名重合，a021 的期望串 `division by zero` 也已在 prompt 里给出——
+  这些题的答案判据近乎恒真，实际约束主要来自 `expect_tools`；
+- 证据 JSON 只落 TaskID / Success / 延迟 / token，不含原始回答与工具调用参数，
+  第三方无法离线复核轨迹；
+- 报表自身的结论节仍标注「待人工判定」。因此 1.00 应读作「当前任务集、单次 N=3
+  运行下的通过率」，不是模型泛化能力的结论。
 
 ## 检索实证对照（Evaluation Benchmark）
 

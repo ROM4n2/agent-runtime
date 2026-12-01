@@ -46,3 +46,21 @@
 - `go run . -mcp-server` 用脚本发 JSON-RPC 行，stdout 只含响应。
 - 真实模型 `-eval -group agent -set eval/tasks/agent_v1.json -repeat 3`，产出
   pass@1 / pass^k / 首错分布报表。
+
+## 补记（2026-12-01，实现复核后勘误）
+
+正文保留原决策，以下为落地事实与偏差，冲突时以本节为准：
+
+1. **握手限时**：`mcp.HandshakeTimeout`（默认 10s）覆盖 initialize / initialized /
+   tools/list 三帧。上游起得来却不回帧时，进程必须在有限时间内失败退出；此前只跟随
+   主 ctx，会在观测与 HTTP 起来之前无限挂死（无日志、无健康端点）。
+2. **重名处理已落地**：上文「由调用方显式决定覆盖顺序」由装配层 `registerMCPTools`
+   实现为**跳过并告警**，不覆盖已注册工具——工具白名单按名字放行，覆盖内置实现
+   等于绕过白名单（`main.go` + `worker.Pool.HasTool`，有冲突用例锁定）。
+3. **服务端模式边界**：`-mcp-server` 只暴露 `calculate` / `current_time`（不含
+   `search_docs`），且**无鉴权、无工具白名单**；「越权拦截」只在客户端注入路径成立。
+   面试演示时不要把它当作安全边界。
+4. **nightly 门禁的真实语义**：`Agent Eval` workflow 在 Secret 缺失时 `exit 0`，
+   job 显示通过但没有执行评测；「门禁未运行」不得当作「回归通过」。
+5. **验证脚本未入库**：第 3、4 条验证依赖的 JSON-RPC 脚本没有随仓库提供，
+   可按协议手写（每行一帧 JSON-RPC，UTF-8，消息内不得含换行）。
