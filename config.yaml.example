@@ -13,6 +13,9 @@ model: "deepseek-flash"
 # 例如：db_path: "agent-api.db"
 db_path: ""
 
+# 可选：单次任务 LLM 调用超时（秒），0 = 默认 30s。环境变量 TASK_TIMEOUT_SECONDS 优先级更高。
+task_timeout_seconds: 0
+
 # 可选：向量通道独立凭证（检索混合召回用）。全部留空 = 仅词法检索（lexical only，ADR-0017 决策 3）。
 # 启用混合召回时需配置 embed_base_url、embed_model、embed_dim（正整数，0 表示不建向量表）。
 # 本地 Ollama 等免密服务无需鉴权时，embed_api_key 可以留空。

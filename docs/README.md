@@ -44,11 +44,13 @@
 | ADR-0024 | [安全基线（常量时间鉴权、fail-closed、限流桶）](adr/0024-security-baseline-auth-and-limiter.md) |
 | ADR-0025 | [Prometheus 官方客户端与 UUIDv7 任务 ID](adr/0025-prometheus-client-and-uuidv7.md) |
 | ADR-0026 | [MCP Server 与 Client（stdio 子集）](adr/0026-mcp-server-and-client.md) |
+| ADR-0027 | [步骤级 Checkpoint 与 HITL 工具审批流（waiting_approval）](adr/0027-checkpoint-and-hitl-approval.md) |
+| ADR-0028 | [高危工具 Docker 沙箱与凭证隔离（P14，待实施）](adr/0028_sandbox_tool_execution.md) |
 
 ## 设计规格与实现计划
 
 - 设计规格：[`docs/specs/`](specs/)（P6 生产对齐与混合评测、P7 事务队列与流式推断、P8 会话状态机与上下文压缩）
-- 实现计划：[`docs/implementation_plan_p*.md`](.)（P1–P8 分阶段计划，历史归档）
+- 实施计划：[`docs/plan/`](plan/)（P1–P14 分阶段计划，历史归档；P13 已交付，P14 待实施）
 
 ## 评测证据（`docs/eval/`）
 

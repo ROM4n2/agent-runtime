@@ -2,7 +2,7 @@
 
 > 架构总览文档。回答三个核心问题：**实现了什么 Agent**、**基于什么架构**、**借鉴了什么**。
 > 维护规则：随架构演进更新；重大变更须同步对应 ADR 与 `README.md`。
-> 适用范围：当前主线（`master`，P1–P10 全部交付）。
+> 适用范围：当前主线（`master`，P1–P13 全部交付）。
 
 ---
 
@@ -106,6 +106,31 @@
   **已执行完的工具绝不重跑**。白名单（ADR-0022）优先于审批，拒绝默认按 Errors-As-Messages 喂回模型（ADR-0027）。
 - **可观测性与诊断**：`/metrics` 由 Prometheus 官方 Go 客户端暴露 `agent_tasks_*`、`agent_llm_*`、`agent_governance_*` 计数与 `agent_task_duration_seconds` 终态直方图（ADR-0025）；`tasks` 表持久化单任务 `prompt_tokens`/`completion_tokens`；可选 OTLP 链路追踪（ADR-0023）输出 `invoke_agent → chat → execute_tool` span 树，零内容采集；`/healthz` 存活探针；独立端口/mux 提供 `/debug/pprof/*` 性能分析；指标仅暴露聚合计数，不含任务内容或上游响应体。
 
+### 2.5 指标与不变式（`/metrics`）
+
+由 Prometheus 官方 Go 客户端暴露（ADR-0025）；指标只含聚合计数，绝不含任务内容或上游响应体。
+
+| 指标 | 类型 | 含义 |
+| --- | --- | --- |
+| `agent_tasks_submitted` | counter | 累计提交任务数 |
+| `agent_tasks_running` | gauge | 当前在飞任务数（抢占 +1，终态 −1；上限 `worker_concurrency`） |
+| `agent_tasks_pending` | gauge | 当前排队积压数（scrape 时实时读存储；未装配数据源时不输出） |
+| `agent_tasks_waiting_approval` | gauge | 当前挂起等人工审批数（scrape 时实时读存储；未装配数据源时不输出） |
+| `agent_tasks_done` / `agent_tasks_failed` | counter | 累计成功 / 失败数 |
+| `agent_tasks_recovered` | counter | 崩溃恢复重灌的 pending 任务数（不计入 running） |
+| `agent_llm_retries_total` | counter | 上游限流/5xx 重试次数 |
+| `agent_llm_prompt_tokens_total` / `agent_llm_completion_tokens_total` | counter | 累计 Token 消耗 |
+| `agent_governance_budget_exceeded_total` / `agent_governance_tool_denied_total` | counter | 运行时治理拦截数（ADR-0022） |
+| `agent_task_duration_seconds` | histogram | 任务端到端耗时，`status` 标签区分 `done`/`failed` |
+
+**任务守恒不变式**：`submitted - done - failed = running + pending + waiting_approval`。
+三个非终态口径互斥且穷尽——`running` 是被抢占在跑、`pending` 在排队、`waiting_approval` 已落盘断点并让出槽位
+（不占 `worker_concurrency`）。`running` 恒 `<= worker_concurrency`：`running` 逼近上限而 `pending` 持续增长说明
+消费者不足；`waiting_approval` 持续增长说明瓶颈在审批侧（扩容 worker 只会白跑）。
+
+两个实时 gauge（`pending` / `waiting_approval`）读失败时取 `-1`（未知），其余指标照常输出；数据源未装配时该指标不输出。
+实现见 `metrics/metrics.go`（`liveGaugeCollector` + `Set*Source` 回调，metrics 不 import store）。
+
 ---
 
 ## 3. 借鉴了什么（What It Borrowed）
@@ -140,7 +165,7 @@
   `0013`（分层解耦，Pi 哲学）、`0015`（崩溃恢复）、`0016`（SSE 流式）、`0017/0018`（检索与评测）、
   `0019`（事务队列与流式推断）、`0020`（会话状态机与压缩）、`0021`（上游限流退避、Token 成本可观测与诊断端口）、
   `0022`（运行时治理与轨迹评测）、`0023`（OTel 追踪）、`0024`（鉴权与限流基线）、`0025`（Prometheus 与 UUIDv7）、
-  `0026`（MCP 接入）、`0027`（步骤级断点与 HITL 审批）。
-- 实现计划：`docs/implementation_plan_p1.md` … `p8.md`。
-- 评测实证：`docs/eval/2026-10-25-hybrid-r3.md` 等。
-- 运行与 API 契约详见 `README.md`。
+  `0026`（MCP 接入）、`0027`（步骤级断点与 HITL 审批）、`0028`（沙箱工具执行）。
+- 实施计划：`docs/plan/implementation_plan_p1.md` … `p14_sandbox.md`（历史归档，按阶段编号）。
+- 评测实证：`docs/eval/`（检索对照 `*-r3.md`、Agent 轨迹 `2026-11-30-*`）。
+- 索引式总导航：`docs/README.md`；运行、配置与 API 契约详见 `README.md`。

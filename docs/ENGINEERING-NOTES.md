@@ -9,11 +9,14 @@
 ## 1. 验证基线（Ground Truth）
 
 - 主测试命令：`GOWORK=off go test -race ./... -count=1`
-  - 实测（2026-12-01，HEAD e7d0824）：624 条用例结果（顶层 Test 函数 423 = 421 PASS + 2 既有
-    helper skip，子测试 203 PASS）/ 14 个包，0 失败、0 data race，约 16s。
-  - 数字口径：顶层 PASS/子测试 PASS 直接来自 `go test -v` 的 `--- PASS` 行计数；改动基线时同步此节。
-  - 代码规模（同日 `git ls-files '*.go'`）：130 个 Go 文件 = 62 生产 / 68 测试，共 24,938 行。
-  - `/run` 提交路径：`api.HandleRun`（`api/handler.go:110`）、32KB 上限（`:113`）。
+  - 实测（2026-12-01，HEAD 4fb142e）：顶层 Test 476 PASS + 2 SKIP，子测试 220 PASS /
+    14 个包，0 失败、0 data race。
+  - 数字口径：直接数 `go test -v` 的 `--- PASS` / `--- SKIP` 行；改动基线时同步此节。
+  - 代码规模（同日 `git ls-files '*.go'`）：148 个 Go 文件 = 71 生产 / 77 测试，共 28,274 行。
+  - `/run` 提交路径：`api.HandleRun`（`api/handler.go`）、32KB 上限（`MaxBytesReader`）。
+  - 基准（2026-11-30，本机 AMD Ryzen 9 8945HX）：`BenchmarkSubmit` ≈ 3.5 µs/op、
+    `BenchmarkSubmitParallel` ≈ 2.2 µs/op、`BenchmarkPoolEnqueue` ≈ 270 µs/op（含唤醒与队列争用）、
+    `BenchmarkRunAgent` ≈ 1.3 µs/op（单步循环开销，不含模型调用）。
 - 构建 / 静态检查：`GOWORK=off go build ./...` + `GOWORK=off go vet ./...`（干净无警告）。
 - 架构门禁：`GOWORK=off go test -v -run TestArchitecture . -count=1`
   （全仓 AST DAG 白名单 + 生产 ≤400 行 / 测试 ≤800 行，128 个 Go 文件全量受控）。
@@ -85,8 +88,8 @@
 - `metrics/`：包级计数器 + Prometheus 文本导出（`agent_tasks_*` / `agent_llm_*`）；
   `agent_tasks_pending` 与 `agent_tasks_waiting_approval` 不是计数器，而是 scrape 时刻
   回调装配层注入的数据源实时取数（`Set*Source`），避免镜像计数与存储状态机漂移。
-- `config/`：`Config` 14 项扁平解析（`worker_concurrency`、`max_context_tokens`、
-  `session_history_limit`、`pprof_addr` 等）。
+- `config/`：扁平配置解析（环境变量 > `config.yaml` > 默认值），合法 key 与默认值以
+  `config.yaml.example` 为准（当前 21 项）。
 - 根级 `pprof.go`：独立端口与 mux 提供 `/debug/pprof/*`，默认关闭。
 
 ### 可复用的既有轮子
@@ -137,11 +140,8 @@
 - **SQLite 写吞吐**：`id INTEGER PRIMARY KEY AUTOINCREMENT` + `res.LastInsertId()`，
   禁止 `SELECT MAX(CAST(id AS INTEGER))`（全表扫描裹在排他写锁里，曾劣化到 <480 QPS）；
   `RecoverTasks` 全程事务。
-- **config.yaml 只接受扁平子集**：合法 key 共 14 项（`deepseek_api_key`、`api_auth_key`、
-  `model`、`db_path`、`task_timeout_seconds`、`max_queue_size`、`worker_concurrency`、
-  `max_context_tokens`、`session_history_limit`、`pprof_addr`、`embed_base_url`、
-  `embed_api_key`、`embed_model`、`embed_dim`）；嵌套/未知 key 一律启动失败不静默。
-  文件不入库（含密钥），示例是 `config.yaml.example`；同名环境变量优先级更高。
+- **config.yaml 只接受扁平子集**：合法 key 清单以 `config.yaml.example` 为准（当前 21 项）；
+  嵌套/未知 key 一律启动失败不静默。文件不入库（含密钥），同名环境变量优先级更高。
 - **上游重试与流式不变式**：仅对 429 与 5xx 退避重试，严禁重试 400/401/403/404/422；
   `Retry-After` 受 `MaxDelay` 封顶；流式仅首包前可重试，产出 delta 后断流坚决不重试。
 - **计量与状态机解耦**：`RecordUsage` 与 `Complete` 关注点分离；失败任务亦需计量（失败调用
@@ -171,9 +171,10 @@
 
 ## 4. 文档索引
 
-- 架构总览：`ARCHITECTURE.md`（What Agent / What Architecture / What Borrowed / 权衡）。
+统一入口是 [`docs/README.md`](README.md)（架构决策、规格、实施计划、评测证据的索引式导航）。
+
+- 架构总览：根级 `ARCHITECTURE.md`（What Agent / What Architecture / What Borrowed / 权衡 + 指标与不变式）。
 - Go 规范：`docs/GO-STANDARDS.md`；速查：`docs/GO-CHEATSHEET.md`。
-- 决策记录：`docs/adr/0001`…`0021`（0019 事务队列 + 流式、0020 会话状态机 + 压缩、
-  0021 上游退避 + Token 成本 + 诊断端口）。
-- 检索评测实证：`docs/eval/2026-10-25-hybrid-r3.md` 等。
-- 实现计划（历史）：`docs/implementation_plan_p1.md`…`p8.md`。
+- 决策记录：`docs/adr/0001`…`0028`。
+- 实施计划（历史归档）：`docs/plan/implementation_plan_p1.md`…`p14_sandbox.md`。
+- 评测证据：`docs/eval/`。
