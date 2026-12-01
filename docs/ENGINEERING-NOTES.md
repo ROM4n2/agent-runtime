@@ -9,9 +9,10 @@
 ## 1. 验证基线（Ground Truth）
 
 - 主测试命令：`GOWORK=off go test -race ./... -count=1`
-  - 实测（2026-12-01，HEAD 2a094cb）：620 个测试（顶层 417 + 子测试 203）/ 14 个包全绿，0 data race。
-  - 同日基线以 `GOWORK=off go test -race ./... -count=1` 复测复现；数字随分支演进，改基线时同步此节。
-  - 代码规模（同日 `git ls-files '*.go'`）：128 个 Go 文件 = 61 生产 / 67 测试，共 24,774 行。
+  - 实测（2026-12-01，HEAD e7d0824）：624 条用例结果（顶层 Test 函数 423 = 421 PASS + 2 既有
+    helper skip，子测试 203 PASS）/ 14 个包，0 失败、0 data race，约 16s。
+  - 数字口径：顶层 PASS/子测试 PASS 直接来自 `go test -v` 的 `--- PASS` 行计数；改动基线时同步此节。
+  - 代码规模（同日 `git ls-files '*.go'`）：130 个 Go 文件 = 62 生产 / 68 测试，共 24,938 行。
   - `/run` 提交路径：`api.HandleRun`（`api/handler.go:110`）、32KB 上限（`:113`）。
 - 构建 / 静态检查：`GOWORK=off go build ./...` + `GOWORK=off go vet ./...`（干净无警告）。
 - 架构门禁：`GOWORK=off go test -v -run TestArchitecture . -count=1`
@@ -32,7 +33,7 @@
   `idx.CheckFresh`（仅告警不阻断）→ `store.NewStore()` / `store.NewSQLStore(conf.DbPath)`
   → `worker.NewPool(conf.WorkerConcurrency, taskTimeout, s, llm.NewClient(cfg))`（`main.go:204`）
   → `SetMaxQueueSize` / `SetMaxContextTokens` / `SetSessionHistoryLimit` / `SetSessionStore` /
-  `RegisterTool(retrieval.SearchTool(...))` / `registerMCPTools`（`main.go:211-228`）→ `s.RecoverTasks(ctx)` 崩溃补偿（`main.go:232`）
+  `RegisterTool(retrieval.SearchTool(...))` / `registerMCPTools`（`main.go:211-228`）→ `s.RecoverTasks(ctx)` 崩溃补偿（`main.go:234`）
   → `p.Start()` → 后台 `enqueueRecovered`（`EnqueueWait` 阻塞重灌 pending）
   → `api.NewHandler(s, p, conf.APIAuthKey)` → `:8080`，信号触发 30s 两阶段优雅停机
   （`os.Exit(run())`，禁用 `log.Fatal`）。
