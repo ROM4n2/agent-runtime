@@ -64,3 +64,18 @@
    job 显示通过但没有执行评测；「门禁未运行」不得当作「回归通过」。
 5. **验证脚本未入库**：第 3、4 条验证依赖的 JSON-RPC 脚本没有随仓库提供，
    可按协议手写（每行一帧 JSON-RPC，UTF-8，消息内不得含换行）。
+
+## 补记（2026-12-01，工具执行兜底与命令解析加固）
+
+正文决策不变；以下为新增的边界约定（对应 repo-map §5 known risks ①②⑤）：
+
+1. **工具执行兜底**：`mcp.ToolTimeout`（默认 60s）为单次 `tools/call` 加执行截止；
+   `<=0` 关闭。`-mcp-server` 的服务循环改用 `signal.NotifyContext`（SIGINT/SIGTERM 可中断）。
+   仅对尊重 `ctx` 的工具生效——Go 无法强杀忽略取消的工具，故服务端默认只暴露
+   `calculate` / `current_time` 等快速且 ctx-aware 的工具。
+2. **零值服务端**：`Server.registry()` 在 `Registry == nil`（未经 `NewServer` 构造的零值
+   `Server`）时回落 `tool.DefaultRegistry()`，`tools/list` 不再空指针 panic。
+3. **上游命令解析**：`-mcp-upstream` 由 `mcp.SplitCommandLine` 解析——空白分词、单/双引号
+   分组并剥离、反斜杠按字面量保留（Windows 路径安全）；未闭合引号在启动期显式失败
+   （退出码 2），不再用 `strings.Fields` 把含空格路径拆错。
+
