@@ -247,7 +247,7 @@ go test -bench=. -benchmem ./worker/ ./api/ # 基准测试
 
 证据：`docs/eval/2026-11-30-agent25/2026-11-30-agent-r3.md`。`eval-min-pass` 可把
 该结果接成 CI 门禁；仓库的 nightly `Agent Eval` workflow 用 Secret 注入密钥，
-**密钥缺失时该 workflow 会跳过执行并把 job 显示为通过（门禁未运行，不等于通过）**。
+**密钥缺失时 `agent-eval` job 会被 `preflight` 判为 `skipped`（灰色、非通过），不再伪装成 pass（未运行≠通过）**。
 
 **证据强度（务必与上面 1.00 一起读）**：
 
