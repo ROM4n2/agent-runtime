@@ -76,6 +76,11 @@
   .b-running { color: var(--accent); }
   .b-done { color: var(--ok); border-color: var(--ok); }
   .b-failed { color: var(--err); border-color: var(--err); }
+  .b-waiting_approval { color: var(--warn); border-color: var(--warn); }
+  .approve-actions { display: grid; gap: 8px; margin-top: 12px; }
+  .approve-actions button { margin-top: 0; }
+  .btn-warn { background: var(--warn); color: #1a1204; }
+  .btn-danger { background: var(--err); color: #1a0505; }
   .step {
     font-family: monospace;
     font-size: 13px;
@@ -117,6 +122,20 @@
       <div id="trace" class="trace" style="margin-top:10px"></div>
       <div id="meta" class="meta"></div>
     </div>
+
+    <div class="card" id="approval" hidden>
+      <label>待审批的工具调用（HITL）</label>
+      <div class="step" style="margin-top:0">
+        <div><span class="step-kind">工具</span> <span class="step-tool" id="ap-tool"></span></div>
+        <div><span class="step-kind">call_id</span> <span id="ap-call"></span></div>
+        <div class="step-detail" id="ap-args"></div>
+      </div>
+      <div class="approve-actions">
+        <button id="ap-approve">批准执行</button>
+        <button id="ap-reject" class="btn-warn">拒绝并让模型改道</button>
+        <button id="ap-abort" class="btn-danger">拒绝并中止任务</button>
+      </div>
+    </div>
   </div>
 
 <script>
@@ -127,14 +146,21 @@ const TOKEN_KEY = "agent_api_token";
 // 避免多次提交后多个循环同时刷新同一块输出区。
 let runId = 0;
 
+// approvalState 记录当前待批复的调用。轮询与 SSE 两条通道都会触发审批面板
+// 渲染，按 call_id 去重：重复渲染会覆盖用户正在看的上下文。
+let approvalState = null;
+
 function authHeaders(token) {
   return token ? { Authorization: "Bearer " + token } : {};
 }
 
-// explain 把 HTTP 错误翻成人话，401 单独给可行动的提示。
+// explain 把 HTTP 错误翻成人话，401/409 单独给可行动的提示。
 function explain(res, action) {
   if (res.status === 401) {
     return "鉴权失败（401）：Token 与服务端 API_AUTH_KEY 不一致";
+  }
+  if (res.status === 409 && action === "审批") {
+    return "审批失败（409）：任务已不在该挂起态，或 call_id 已被消费";
   }
   return action + "失败：" + res.status;
 }
@@ -156,6 +182,22 @@ async function getTask(id, token) {
   return res.json();
 }
 
+// postApprove 提交一次人工决议（ADR-0027 决策 6）。202 只代表「已受理」，
+// 任务此后回到 pending 重新调度，最终结果仍要靠轮询取回。
+async function postApprove(id, token, callId, approved, abortOnReject) {
+  const res = await fetch("/tasks/" + id + "/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders(token) },
+    body: JSON.stringify({
+      call_id: callId,
+      approved: approved,
+      abort_on_reject: abortOnReject,
+    }),
+  });
+  if (!res.ok) throw new Error(explain(res, "审批"));
+  return res.json();
+}
+
 async function poll(id, token, myRun) {
   for (;;) {
     const task = await getTask(id, token);
@@ -163,6 +205,19 @@ async function poll(id, token, myRun) {
 
     renderSteps(task.steps);
     setBadge(task.status);
+
+    // 挂起等审批：展示面板后停止轮询。人工批复可能很久以后才发生，
+    // 空转轮询只是刷屏；批复受理后 decide() 会重新进入轮询拿终态。
+    if (task.status === "waiting_approval") {
+      if (task.pending_approval) {
+        showApproval(task, token, myRun);
+        return;
+      }
+      $("out").textContent = "状态：waiting_approval（缺少审批上下文，继续轮询）…";
+      await new Promise((r) => setTimeout(r, 1000));
+      if (myRun !== runId) return;
+      continue;
+    }
     if (task.status === "done") {
       $("out").textContent = task.result || "(空)";
       return;
@@ -174,6 +229,96 @@ async function poll(id, token, myRun) {
     $("out").textContent = "状态：" + task.status + " …";
     await new Promise((r) => setTimeout(r, 1000));
     if (myRun !== runId) return;
+  }
+}
+
+// ---- 人工审批（ADR-0027）：面板渲染、决议提交、SSE 旁路 ----
+
+// showApproval 渲染审批面板。工具名、call_id 与截断预览都是服务端已脱敏的
+// 字段（arguments_preview ≤512 字节），前端只做展示，不再拼接任何原文。
+function showApproval(task, token, myRun) {
+  const pa = task.pending_approval || {};
+  if (!pa.call_id) return;
+  // 同一 (task, call_id) 已展示过就不再重绘：轮询与 SSE 会同时到达。
+  if (approvalState && approvalState.id === task.id && approvalState.callId === pa.call_id) return;
+
+  approvalState = { id: task.id, callId: pa.call_id, token: token, myRun: myRun, decided: false };
+  $("ap-tool").textContent = pa.tool || "(未知工具)";
+  $("ap-call").textContent = pa.call_id;
+  $("ap-args").textContent = pa.arguments_preview || "(无参数)";
+  $("approval").hidden = false;
+  setApprovalBusy(false);
+  setBadge("waiting_approval");
+  $("out").textContent = "已挂起，等待人工审批…";
+}
+
+function hideApproval() {
+  approvalState = null;
+  $("approval").hidden = true;
+  setApprovalBusy(false);
+}
+
+function setApprovalBusy(busy) {
+  for (const id of ["ap-approve", "ap-reject", "ap-abort"]) $(id).disabled = busy;
+}
+
+// decide 提交一次决议。三个按钮的差别只在两个布尔值：
+// approved=true → 执行工具；approved=false 且 abort_on_reject=false → 拒绝理由
+// 喂回模型让它改道；approved=false 且 abort_on_reject=true → 直接落 failed 终态。
+async function decide(approved, abortOnReject) {
+  const cur = approvalState;
+  if (!cur || cur.decided) return;
+  cur.decided = true;
+  setApprovalBusy(true);
+  $("out").textContent = approved
+    ? "已批准，等待从断点续跑…"
+    : (abortOnReject ? "已拒绝并中止，等待终态…" : "已拒绝，等待模型改道…");
+  try {
+    await postApprove(cur.id, cur.token, cur.callId, approved, abortOnReject);
+    hideApproval();
+    if (cur.myRun === runId) await poll(cur.id, cur.token, cur.myRun);
+  } catch (e) {
+    // 失败必须把按钮放开：409 很可能是别人已经批过，用户需要能重试或刷新。
+    cur.decided = false;
+    setApprovalBusy(false);
+    $("out").textContent = String(e.message || e);
+  }
+}
+
+// watchApproval 用 fetch 读一遍 SSE：EventSource 不能携带 Authorization 头，
+// 生产环境会直接 401。它只是「提前一点知道要审批」的旁路通道，正确性由 1s
+// 轮询兜底，因此任何流错误都静默退回轮询，不打断用户。
+async function watchApproval(id, token, myRun) {
+  try {
+    const res = await fetch("/tasks/" + id + "/events", { headers: authHeaders(token) });
+    if (!res.ok || !res.body) return;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return;
+      buf += decoder.decode(chunk.value, { stream: true });
+      let idx = buf.indexOf("\n\n");
+      while (idx >= 0) {
+        const frame = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        idx = buf.indexOf("\n\n");
+        if (myRun !== runId) { reader.cancel(); return; }
+        const event = /^event: (.*)$/m.exec(frame);
+        const data = /^data: (.*)$/m.exec(frame);
+        if (!event || !data) continue;
+        const name = event[1].trim();
+        if (name === "approval_required") {
+          showApproval(JSON.parse(data[1]), token, myRun);
+          reader.cancel();
+          return;
+        }
+        if (name === "done") { reader.cancel(); return; }
+      }
+    }
+  } catch (e) {
+    // SSE 只是旁路：断开/解析失败都交给轮询，这里不打断用户流程。
   }
 }
 
@@ -229,12 +374,15 @@ $("run").addEventListener("click", async () => {
   $("out").textContent = "提交中…";
   $("meta").textContent = "";
   $("trace").replaceChildren();
+  hideApproval();
 
   try {
     const id = await postRun(prompt, token);
     if (myRun !== runId) return;
     $("meta").textContent = "task_id: " + id;
     $("out").textContent = "已提交，轮询中…";
+    // 不 await：SSE 只是旁路，轮询才是取结果的唯一真相。
+    watchApproval(id, token, myRun);
     await poll(id, token, myRun);
   } catch (e) {
     if (myRun !== runId) return;
@@ -244,6 +392,11 @@ $("run").addEventListener("click", async () => {
     if (myRun === runId) $("run").disabled = false;
   }
 });
+
+// 三个按钮对应 ADR-0027 的三种决议，差别只在 (approved, abort_on_reject)。
+$("ap-approve").addEventListener("click", () => decide(true, false));
+$("ap-reject").addEventListener("click", () => decide(false, false));
+$("ap-abort").addEventListener("click", () => decide(false, true));
 
 // 回填上次用过的 Token，省去每次手输
 $("token").value = localStorage.getItem(TOKEN_KEY) || "";
