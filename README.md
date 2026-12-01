@@ -176,7 +176,7 @@ Invoke-RestMethod -Uri http://localhost:8080/metrics
 | ------ | ------------------------- | ---------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | POST   | `/run`                    | 提交任务（支持可选绑定会话） | `{"prompt":"...","session_id":"..."}` | `202 {"task_id":"1","session_id":"..."}`                                                                       |
 | GET    | `/tasks/{id}`             | 查询状态（轮询）             | -                                     | `{"id":"1","status":"done","prompt":"...","result":"...","error":"","prompt_tokens":11,"completion_tokens":5}` |
-| POST   | `/tasks/{id}/cancel`      | 主动取消在飞任务             | `{"reason":"user_aborted"}`（可选）   | `202 {"id":"1","status":"canceling"}`；任务不在飞返回 `409`                                                    |
+| POST   | `/tasks/{id}/cancel`      | 主动取消在飞（`running`）任务 | `{"reason":"user_aborted"}`（可选）   | `202 {"id":"1","status":"canceling"}`；任务不在飞（含 `waiting_approval`）返回 `409`，放弃挂起任务请走 `/approve` |
 | POST   | `/tasks/{id}/approve`     | 人工审批批复（HITL，ADR-0027） | `{"call_id":"call_2","approved":true,"reason":"ok"}` | `202 {"id":"1","status":"pending"}`；非挂起态 / `call_id` 不匹配返回 `409`，缺 `call_id` 返回 `400` |
 | GET    | `/tasks/{id}/events`      | SSE 实时流式推送             | -                                     | `text/event-stream`：`event: delta` (打字机增量) / `event: step` / `event: done`；挂起等审批时下发 `event: approval_required` |
 | GET    | `/sessions/{id}`          | 获取会话元数据               | -                                     | `200 {"id":"sess_1","created_at":"...","updated_at":"..."}`                                                    |
@@ -201,6 +201,7 @@ Status 取值：`pending` → `running` → `done` / `failed`；另有非终态 
 | `agent_tasks_submitted`             | counter   | 累计提交任务数                                                      |
 | `agent_tasks_running`               | gauge     | 当前在飞任务数（**抢占 +1，终态 -1**；上限为 `worker_concurrency`） |
 | `agent_tasks_pending`               | gauge     | 当前排队积压数（scrape 时实时读存储；未装配数据源时不输出）         |
+| `agent_tasks_waiting_approval`      | gauge     | 当前挂起等人工审批数（scrape 时实时读存储；未装配数据源时不输出）   |
 | `agent_tasks_done`                  | counter   | 累计成功完成数                                                      |
 | `agent_tasks_failed`                | counter   | 累计失败数                                                          |
 | `agent_tasks_recovered`             | counter   | 崩溃恢复重灌的 pending 任务数（回到 pending 排队，不计入 running）  |
@@ -209,9 +210,15 @@ Status 取值：`pending` → `running` → `done` / `failed`；另有非终态 
 | `agent_llm_completion_tokens_total` | counter   | 累计消耗的 Completion Token 数                                      |
 | `agent_task_duration_seconds`       | histogram | 任务端到端耗时，`status` 标签区分 `done`/`failed`                   |
 
-不变式：`submitted - done - failed = running + pending`。`running` 恒 `<= worker_concurrency`；
-若 `running` 接近并发上限而 `pending` 持续增长，说明消费者不足而非上游卡死。
-`agent_tasks_pending` 读取失败时取 `-1`（未知），此时其余指标仍正常输出。
+不变式：`submitted - done - failed = running + pending + waiting_approval`。
+三个非终态口径互斥且穷尽：`running` 是被 worker 抢占在跑的任务，`pending` 是排队等待
+抢占的任务，`waiting_approval` 是已落盘断点、让出槽位、正在等人批复的任务（不占
+`worker_concurrency`）。`running` 恒 `<= worker_concurrency`；若 `running` 接近并发上限
+而 `pending` 持续增长，说明消费者不足而非上游卡死；若 `waiting_approval` 持续增长，
+说明瓶颈在审批侧（没人批），此时扩容 worker 只会白跑。
+
+两个实时 gauge（`agent_tasks_pending` / `agent_tasks_waiting_approval`）读取失败时取
+`-1`（未知），此时其余指标仍正常输出；数据源未装配时该指标不输出，避免暴露恒为 0 的假积压。
 
 `GET /healthz` 返回 `200 ok`，仅表示进程存活，不涉及任务状态。
 
@@ -222,6 +229,12 @@ Status 取值：`pending` → `running` → `done` / `failed`；另有非终态 
 启动后浏览器打开 http://localhost:8080 即可提交 prompt，页面会轮询展示状态演进
 （`pending → running → done`）与最终结果。页面是零依赖单页，通过 `go:embed` 内嵌进二进制，
 无需外部文件、可离线访问。
+
+任务命中 `approval_required_tools` 时会挂起为 `waiting_approval`：页面实时弹出审批面板，
+展示工具名、`call_id` 与截断后的 `arguments_preview`，并提供「批准执行」「拒绝并让模型改道」
+「拒绝并中止任务」三个按钮；点击后携带已填的 Bearer Token 调用 `POST /tasks/{id}/approve`，
+再继续轮询直到终态。除 1s 轮询外，页面还用带鉴权头的 `fetch` 读一次 SSE 流（`EventSource` 无法携带 `Authorization` 头），
+以便在 `event: approval_required` 到达时立即弹出面板。
 
 Token 框填一次就会存进浏览器 `localStorage`，下次打开自动回填，不必每次手输。
 填的值必须与服务端 `api_auth_key` 一致，否则 `/run` 会返回 401。

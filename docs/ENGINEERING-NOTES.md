@@ -82,7 +82,9 @@
 - `llm/`：`Client`（OpenAI 兼容，幂等 `joinEndpoint` 防 `/v1/v1`，支持本地免密 Ollama，
   透传 `Temperature`/`Seed`，解析 `Usage`）；`retry.go` 429/5xx 指数退避 + `Retry-After`；
   `stream.go` 原生 SSE 解析与工具调用分块组装。
-- `metrics/`：包级原子计数器，Prometheus 文本导出（`agent_tasks_*` / `agent_llm_*`）。
+- `metrics/`：包级计数器 + Prometheus 文本导出（`agent_tasks_*` / `agent_llm_*`）；
+  `agent_tasks_pending` 与 `agent_tasks_waiting_approval` 不是计数器，而是 scrape 时刻
+  回调装配层注入的数据源实时取数（`Set*Source`），避免镜像计数与存储状态机漂移。
 - `config/`：`Config` 14 项扁平解析（`worker_concurrency`、`max_context_tokens`、
   `session_history_limit`、`pprof_addr` 等）。
 - 根级 `pprof.go`：独立端口与 mux 提供 `/debug/pprof/*`，默认关闭。

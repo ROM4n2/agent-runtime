@@ -37,6 +37,14 @@ const StatusWaitingApproval = "waiting_approval"
 - `waiting_approval → pending`：`ResolveApproval` 单事务 CAS 校验 `status='waiting_approval'` 且 `pending_call_id` 匹配，写入审批决定并切回 `pending`，由 `api` 调用 `runner.Enqueue(id)` 唤醒 Worker Pool
 - `running → done / failed`：仍严格保持「任务终态只能由 `store.Complete` 写」的不变量（`AGENTS.md`）
 
+**取消语义边界（补充决策）**：`POST /tasks/{id}/cancel` 仅作用于 in-flight（`running`）任务——
+它经 `Pool.Cancel` 命中 context 因果链物理中断上游调用，而 `waiting_approval` 的任务没有在飞句柄，
+该端点必须返回 `409 Conflict` 而不是「取消成功」。放弃挂起任务统一走 `POST /tasks/{id}/approve`
+且 `approved=false, abort_on_reject=true`：`ResolveApproval` 用 CAS 把「消费决议 + 状态迁移」放进
+同一个事务，拒绝理由经 `Errors-As-Messages` 喂回模型或直接落粗粒度终态。
+两条语义都通往同一状态机入口，避免「取消」与「拒绝」各自写终态、各自清理断点，
+留下悬空断点让崩溃恢复把已放弃的任务翻回可执行态。
+
 ### 决策 2：工具风险声明采用可选契约 + 配置兜底双轨制
 
 1. 在 `agent/tool/tool.go` 新增可选接口，不修改现有 `Tool` 接口签名（向后兼容全部内置工具与外部 MCP 工具）：
@@ -77,6 +85,7 @@ const StatusWaitingApproval = "waiting_approval"
 - 新增业务路由 `POST /tasks/{id}/approve`，走完整中间件链（`Recover → RequestID → Limit → Auth`）。并发重复提交或 `call_id` 不匹配时由存储层 CAS 拦截并返回 `409 Conflict`。
 - SSE 流（`GET /tasks/{id}/events`）新增 `event: approval_required`，使流式客户端即时感知挂起状态并释放连接或弹窗确认。
 - 崩溃恢复升级：`RecoverTasks` 发现僵尸 `running` 任务时，若 `task_checkpoints` 存在有效断点且 `pending_call_id == ""`，重置为 `pending` 从断点续跑；无有效断点时维持原逻辑标为 `failed`（`server restarted unexpectedly`）。
+- `/metrics` 新增 `agent_tasks_waiting_approval`：与 `agent_tasks_pending` 同一手法，在 scrape 时刻实时读存储统计 `status='waiting_approval'` 数量（未装配数据源时不输出，读失败退化为 `-1`），不使用镜像计数。任务守恒不变式随之扩展为 `submitted - done - failed = running + pending + waiting_approval`。
 
 ---
 
@@ -110,5 +119,7 @@ const StatusWaitingApproval = "waiting_approval"
   1. 多工具局部断点防重跑（`[calculate, risky_tool]` 审批恢复后 `calculate` 仅执行 1 次）；
   2. 10 并发 `POST /tasks/{id}/approve` 竞态（恰好 1 个 `202`，9 个 `409`）；
   3. `worker_concurrency=1` 下任务 A 挂起审批期间，任务 B 正常完成（验证槽位释放）；
-  4. SQLite 崩溃恢复从 `step=1` 断点续跑而非从 `step=0` 重跑。
+  4. SQLite 崩溃恢复从 `step=1` 断点续跑而非从 `step=0` 重跑；
+  5. `POST /tasks/{id}/cancel` 对 `waiting_approval` 返回 `409`（取消只作用于 `running`），状态不被改动；
+  6. `agent_tasks_waiting_approval` 在任务挂起时为 `1`、批复回到 `pending` 后归 `0`（读存储而非镜像计数）。
 - 门禁全绿：`GOWORK=off go test . -run 'TestArchitecture_' -count=1`、`python3 scripts/check_repo_hygiene.py --all`、`python3 scripts/check_repo_structure.py --all`。
